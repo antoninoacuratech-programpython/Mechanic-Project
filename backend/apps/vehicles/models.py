@@ -1,10 +1,10 @@
-"""Veículos (RF-VEH-01..07). Pertencem à empresa; o proprietário actual é um cliente."""
+"""Veículos (RF-VEH-01..07). O proprietário actual é um cliente."""
 
 from django.core.validators import MinValueValidator
 from django.db import models
 
+from apps.core.models import BaseModel
 from apps.customers.models import Customer
-from apps.tenants.models import TenantOwnedModel
 
 
 class FuelType(models.TextChoices):
@@ -16,7 +16,7 @@ class FuelType(models.TextChoices):
     OUTRO = "OUTRO", "Outro"
 
 
-class Vehicle(TenantOwnedModel):
+class Vehicle(BaseModel):
     customer = models.ForeignKey(
         Customer, on_delete=models.PROTECT, related_name="vehicles", verbose_name="proprietário"
     )
@@ -38,22 +38,19 @@ class Vehicle(TenantOwnedModel):
         verbose_name_plural = "veículos"
         ordering = ["plate_normalized"]
         constraints = [
+            models.UniqueConstraint(fields=["plate_normalized"], name="vehicles_plate_unique"),
             models.UniqueConstraint(
-                fields=["tenant", "plate_normalized"], name="vehicles_tenant_plate_unique"
-            ),
-            models.UniqueConstraint(
-                fields=["tenant", "vin"],
+                fields=["vin"],
                 condition=~models.Q(vin=""),
-                name="vehicles_tenant_vin_unique",
+                name="vehicles_vin_unique",
             ),
         ]
-        indexes = [models.Index(fields=["tenant", "customer"], name="vehicles_tenant_customer_idx")]
 
     def __str__(self) -> str:
         return f"{self.plate} — {self.make} {self.model}".strip()
 
 
-class VehicleOwnership(TenantOwnedModel):
+class VehicleOwnership(BaseModel):
     """Histórico de proprietários (RF-VEH-04). O registo aberto tem `end_date` nulo."""
 
     vehicle = models.ForeignKey(Vehicle, on_delete=models.CASCADE, related_name="ownerships")
@@ -81,7 +78,7 @@ class MileageSource(models.TextChoices):
     ORDER_OUT = "ORDER_OUT", "Entrega de OS"
 
 
-class MileageReading(TenantOwnedModel):
+class MileageReading(BaseModel):
     """Leituras de quilometragem (RF-VEH-05). Imutáveis."""
 
     vehicle = models.ForeignKey(Vehicle, on_delete=models.CASCADE, related_name="mileage_readings")

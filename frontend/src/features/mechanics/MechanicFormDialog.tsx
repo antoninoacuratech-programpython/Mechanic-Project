@@ -10,7 +10,6 @@ import { z } from 'zod';
 import { FormTextField } from '@/components/FormTextField';
 import { usePermission } from '@/contexts/AuthContext';
 import { useFeedback } from '@/contexts/FeedbackContext';
-import { useWorkshops } from '@/features/workshops/queries';
 import { ApiError, getErrorMessage } from '@/services/api/errors';
 import { colors, spacing } from '@/theme/tokens';
 import type { Mechanic, SkillLevel } from '@/types/api';
@@ -47,14 +46,12 @@ interface Props {
 export function MechanicFormDialog({ visible, mechanic, onDismiss }: Props) {
   const canSeeCost = usePermission('mechanics.cost');
   const save = useSaveMechanic();
-  const workshops = useWorkshops('');
   const specialties = useSpecialties();
   const candidates = useCandidates(visible && !mechanic?.user);
   const { notify } = useFeedback();
-  const [workshopId, setWorkshopId] = useState<string | null>(null);
   const [userId, setUserId] = useState<string | null>(null);
   const [skills, setSkills] = useState<Record<string, SkillLevel>>({});
-  const [extraErrors, setExtraErrors] = useState<{ workshop?: string; user?: string }>({});
+  const [userError, setUserError] = useState<string | null>(null);
   const [formError, setFormError] = useState<string | null>(null);
   const { control, handleSubmit, reset, setError, formState } = useForm<FormValues>({
     resolver: zodResolver(schema),
@@ -64,8 +61,7 @@ export function MechanicFormDialog({ visible, mechanic, onDismiss }: Props) {
   useEffect(() => {
     if (!visible) return;
     setFormError(null);
-    setExtraErrors({});
-    setWorkshopId(mechanic?.workshop.id ?? null);
+    setUserError(null);
     setUserId(mechanic?.user?.id ?? null);
     setSkills(Object.fromEntries((mechanic?.skills ?? []).map((s) => [s.specialty.id, s.level])));
     reset(
@@ -81,9 +77,6 @@ export function MechanicFormDialog({ visible, mechanic, onDismiss }: Props) {
     );
   }, [visible, mechanic, reset]);
 
-  const activeWorkshops = (workshops.data?.results ?? []).filter(
-    (w) => w.is_active || w.id === workshopId,
-  );
   const activeSpecialties = (specialties.data?.results ?? []).filter(
     (s) => s.is_active || s.id in skills,
   );
@@ -98,15 +91,11 @@ export function MechanicFormDialog({ visible, mechanic, onDismiss }: Props) {
 
   const onSubmit = handleSubmit(async (values) => {
     setFormError(null);
-    if (!workshopId) {
-      setExtraErrors({ workshop: 'Seleccione a oficina.' });
-      return;
-    }
+    setUserError(null);
     try {
       await save.mutateAsync({
         id: mechanic?.id,
         input: {
-          workshop: workshopId,
           ...(mechanic?.user ? {} : { user: userId }),
           full_name: values.full_name,
           phone: values.phone,
@@ -121,11 +110,8 @@ export function MechanicFormDialog({ visible, mechanic, onDismiss }: Props) {
       notify(mechanic ? 'Mecânico actualizado.' : 'Mecânico registado.');
       onDismiss();
     } catch (error) {
-      if (error instanceof ApiError && (error.fields.workshop || error.fields.user)) {
-        setExtraErrors({
-          workshop: error.fields.workshop ? String(error.fields.workshop) : undefined,
-          user: error.fields.user ? String(error.fields.user) : undefined,
-        });
+      if (error instanceof ApiError && error.fields.user) {
+        setUserError(String(error.fields.user));
         return;
       }
       if (!applyFieldErrors(error, setError)) setFormError(getErrorMessage(error));
@@ -148,25 +134,6 @@ export function MechanicFormDialog({ visible, mechanic, onDismiss }: Props) {
               </View>
             </View>
 
-            <Text variant="labelLarge">Oficina</Text>
-            <View style={styles.chips}>
-              {activeWorkshops.map((w) => (
-                <Chip
-                  key={w.id}
-                  icon="garage"
-                  selected={workshopId === w.id}
-                  showSelectedOverlay
-                  onPress={() => {
-                    setWorkshopId(w.id);
-                    setExtraErrors((e) => ({ ...e, workshop: undefined }));
-                  }}
-                >
-                  {w.name}
-                </Chip>
-              ))}
-            </View>
-            {extraErrors.workshop ? <Text style={styles.error}>{extraErrors.workshop}</Text> : null}
-
             <Text variant="labelLarge">Acesso à aplicação</Text>
             {mechanic?.user ? (
               <Text style={styles.muted}>
@@ -175,8 +142,8 @@ export function MechanicFormDialog({ visible, mechanic, onDismiss }: Props) {
             ) : (
               <>
                 <Text style={styles.muted}>
-                  Opcional: ligue a um membro da equipa (Mecânico ou Chefe de oficina) para que veja as
-                  suas tarefas na app.
+                  Opcional: ligue a um utilizador com perfil Mecânico para que veja as suas tarefas
+                  na app.
                 </Text>
                 <View style={styles.chips}>
                   <Chip selected={userId === null} showSelectedOverlay onPress={() => setUserId(null)}>
@@ -194,7 +161,7 @@ export function MechanicFormDialog({ visible, mechanic, onDismiss }: Props) {
                     </Chip>
                   ))}
                 </View>
-                {extraErrors.user ? <Text style={styles.error}>{extraErrors.user}</Text> : null}
+                {userError ? <Text style={styles.error}>{userError}</Text> : null}
               </>
             )}
 

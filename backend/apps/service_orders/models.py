@@ -10,12 +10,11 @@ from django.core.validators import MinValueValidator
 from django.db import models
 from django.db.models import Q
 
+from apps.core.models import BaseModel
 from apps.customers.models import Customer
 from apps.diagnostics.models import Diagnostic
 from apps.mechanics.models import Mechanic
-from apps.tenants.models import TenantOwnedModel
 from apps.vehicles.models import Vehicle
-from apps.workshops.models import Workshop
 
 
 def _money(label: str, **kwargs) -> models.DecimalField:
@@ -25,7 +24,7 @@ def _money(label: str, **kwargs) -> models.DecimalField:
 # --- Catálogo (RF-SOR-01) -------------------------------------------------------------
 
 
-class ServiceCategory(TenantOwnedModel):
+class ServiceCategory(BaseModel):
     name = models.CharField("nome", max_length=80)
 
     class Meta:
@@ -33,14 +32,14 @@ class ServiceCategory(TenantOwnedModel):
         verbose_name_plural = "categorias de serviço"
         ordering = ["name"]
         constraints = [
-            models.UniqueConstraint(fields=["tenant", "name"], name="so_category_unique_name"),
+            models.UniqueConstraint(fields=["name"], name="so_category_unique_name"),
         ]
 
     def __str__(self) -> str:
         return self.name
 
 
-class ServiceCatalogItem(TenantOwnedModel):
+class ServiceCatalogItem(BaseModel):
     category = models.ForeignKey(
         ServiceCategory,
         on_delete=models.PROTECT,
@@ -63,7 +62,7 @@ class ServiceCatalogItem(TenantOwnedModel):
         ordering = ["name"]
         constraints = [
             models.UniqueConstraint(
-                fields=["tenant", "code"], condition=~Q(code=""), name="so_catalog_unique_code"
+                fields=["code"], condition=~Q(code=""), name="so_catalog_unique_code"
             ),
             models.CheckConstraint(
                 condition=Q(default_price__gte=0), name="so_catalog_price_gte_0"
@@ -83,7 +82,7 @@ class ItemType(models.TextChoices):
     OTHER = "OTHER", "Outro"
 
 
-class LineFields(TenantOwnedModel):
+class LineFields(BaseModel):
     """Campos de uma linha com snapshot de preço e taxa."""
 
     item_type = models.CharField("tipo", max_length=10, choices=ItemType.choices)
@@ -145,10 +144,7 @@ class Priority(models.TextChoices):
     URGENTE = "URGENTE", "Urgente"
 
 
-class ServiceOrder(Totals, TenantOwnedModel):
-    workshop = models.ForeignKey(
-        Workshop, on_delete=models.PROTECT, related_name="service_orders", verbose_name="oficina"
-    )
+class ServiceOrder(Totals, BaseModel):
     number = models.CharField("número", max_length=40, editable=False)
     customer = models.ForeignKey(
         Customer, on_delete=models.PROTECT, related_name="service_orders", verbose_name="cliente"
@@ -196,11 +192,15 @@ class ServiceOrder(Totals, TenantOwnedModel):
         verbose_name_plural = "ordens de serviço"
         ordering = ["-created_at"]
         indexes = [
-            models.Index(fields=["tenant", "workshop", "status"]),
+            # Listas por estado ordenadas por data (o prefixo `status` cobre filtros só por estado).
+            models.Index(fields=["status", "-created_at"]),
             models.Index(fields=["vehicle", "-created_at"]),
+            # Painel: entregues / concluídas no dia e no mês.
+            models.Index(fields=["delivered_at"]),
+            models.Index(fields=["completed_at"]),
         ]
         constraints = [
-            models.UniqueConstraint(fields=["tenant", "number"], name="so_order_unique_number"),
+            models.UniqueConstraint(fields=["number"], name="so_order_unique_number"),
         ]
 
     def __str__(self) -> str:
@@ -231,7 +231,7 @@ class TaskStatus(models.TextChoices):
     CONCLUIDA = "CONCLUIDA", "Concluída"
 
 
-class ServiceOrderTask(TenantOwnedModel):
+class ServiceOrderTask(BaseModel):
     """Tarefa da OS atribuída a um mecânico (RF-SOR-09; ADR-0006)."""
 
     service_order = models.ForeignKey(ServiceOrder, on_delete=models.CASCADE, related_name="tasks")
@@ -262,7 +262,7 @@ class ServiceOrderTask(TenantOwnedModel):
         indexes = [models.Index(fields=["mechanic", "status"])]
 
 
-class ServiceOrderStatusHistory(TenantOwnedModel):
+class ServiceOrderStatusHistory(BaseModel):
     """Histórico de estados (RF-SOR-08): quem, quando, de/para, motivo. Só inserção."""
 
     service_order = models.ForeignKey(
@@ -300,10 +300,7 @@ class DecisionChannel(models.TextChoices):
     PORTAL = "PORTAL", "Portal do cliente"
 
 
-class Quote(Totals, TenantOwnedModel):
-    workshop = models.ForeignKey(
-        Workshop, on_delete=models.PROTECT, related_name="quotes", verbose_name="oficina"
-    )
+class Quote(Totals, BaseModel):
     number = models.CharField("número", max_length=40, editable=False)
     revision = models.PositiveSmallIntegerField("revisão", default=1)
     customer = models.ForeignKey(
@@ -342,9 +339,12 @@ class Quote(Totals, TenantOwnedModel):
         verbose_name = "orçamento"
         verbose_name_plural = "orçamentos"
         ordering = ["-created_at"]
-        indexes = [models.Index(fields=["tenant", "workshop", "status"])]
+        indexes = [
+            models.Index(fields=["status", "-created_at"]),
+            models.Index(fields=["decided_at"]),
+        ]
         constraints = [
-            models.UniqueConstraint(fields=["tenant", "number"], name="so_quote_unique_number"),
+            models.UniqueConstraint(fields=["number"], name="so_quote_unique_number"),
         ]
 
     def __str__(self) -> str:

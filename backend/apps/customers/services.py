@@ -6,8 +6,7 @@ from rest_framework import serializers, status
 from apps.core.audit import audit
 from apps.core.exceptions import DomainError
 from apps.core.phone import InvalidPhone, normalize_phone
-from apps.tenants.models import Tenant
-from apps.tenants.services import normalize_nif
+from apps.core.services import normalize_nif
 
 from .models import Customer, CustomerContact
 
@@ -40,10 +39,10 @@ def _clean(data: dict) -> dict:
     return clean
 
 
-def _ensure_nif_available(tenant: Tenant, nif: str, exclude_id=None) -> None:
+def _ensure_nif_available(nif: str, exclude_id=None) -> None:
     if not nif:
         return
-    queryset = Customer.objects.filter(tenant=tenant, nif=nif)
+    queryset = Customer.objects.filter(nif=nif)
     if exclude_id:
         queryset = queryset.exclude(id=exclude_id)
     existing = queryset.first()
@@ -55,12 +54,12 @@ def _ensure_nif_available(tenant: Tenant, nif: str, exclude_id=None) -> None:
         )
 
 
-def _warn_duplicate_phone(tenant: Tenant, phone: str, exclude_id=None) -> None:
+def _warn_duplicate_phone(phone: str, exclude_id=None) -> None:
     """RF-CUS-06: o mesmo telefone pode pertencer a outra pessoa da família, por isso
     não é proibido — mas obriga a confirmar (`confirm_duplicate`)."""
     if not phone:
         return
-    queryset = Customer.objects.filter(tenant=tenant, phone=phone)
+    queryset = Customer.objects.filter(phone=phone)
     if exclude_id:
         queryset = queryset.exclude(id=exclude_id)
     existing = queryset.first()
@@ -83,14 +82,14 @@ def _save(customer: Customer) -> Customer:
 
 
 def create_customer(
-    *, tenant: Tenant, actor=None, confirm_duplicate: bool = False, request=None, **data
+    *, actor=None, confirm_duplicate: bool = False, request=None, **data
 ) -> Customer:
     clean = _clean(data)
-    _ensure_nif_available(tenant, clean.get("nif", ""))
+    _ensure_nif_available(clean.get("nif", ""))
     if not confirm_duplicate:
-        _warn_duplicate_phone(tenant, clean.get("phone", ""))
-    customer = _save(Customer(tenant=tenant, created_by=actor, **clean))
-    audit("customer.created", request=request, tenant=tenant, entity=customer)
+        _warn_duplicate_phone(clean.get("phone", ""))
+    customer = _save(Customer(created_by=actor, **clean))
+    audit("customer.created", request=request, entity=customer)
     return customer
 
 
@@ -99,9 +98,9 @@ def update_customer(
 ) -> Customer:
     clean = _clean(data)
     if "nif" in clean:
-        _ensure_nif_available(customer.tenant, clean["nif"], exclude_id=customer.id)
+        _ensure_nif_available(clean["nif"], exclude_id=customer.id)
     if "phone" in clean and clean["phone"] != customer.phone and not confirm_duplicate:
-        _warn_duplicate_phone(customer.tenant, clean["phone"], exclude_id=customer.id)
+        _warn_duplicate_phone(clean["phone"], exclude_id=customer.id)
     changed = sorted(k for k, v in clean.items() if getattr(customer, k) != v)
     for key, value in clean.items():
         setattr(customer, key, value)
@@ -110,7 +109,6 @@ def update_customer(
         audit(
             "customer.changed",
             request=request,
-            tenant=customer.tenant,
             entity=customer,
             changes={"fields": changed},
         )
@@ -124,7 +122,6 @@ def set_customer_active(*, customer: Customer, active: bool, request=None) -> Cu
     audit(
         "customer.activated" if active else "customer.deactivated",
         request=request,
-        tenant=customer.tenant,
         entity=customer,
     )
     return customer
@@ -148,10 +145,10 @@ def _clean_contact(data: dict) -> dict:
 
 
 def add_contact(*, customer: Customer, request=None, **data) -> CustomerContact:
-    contact = CustomerContact(tenant=customer.tenant, customer=customer, **_clean_contact(data))
+    contact = CustomerContact(customer=customer, **_clean_contact(data))
     contact.full_clean()
     contact.save()
-    audit("customer.contact_added", request=request, tenant=customer.tenant, entity=contact)
+    audit("customer.contact_added", request=request, entity=contact)
     return contact
 
 
@@ -167,7 +164,6 @@ def remove_contact(*, contact: CustomerContact, request=None) -> None:
     audit(
         "customer.contact_removed",
         request=request,
-        tenant=contact.tenant,
         entity=contact,
         changes={"name": contact.name},
     )

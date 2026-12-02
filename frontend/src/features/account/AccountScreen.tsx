@@ -42,25 +42,17 @@ export function AccountScreen() {
   });
 
   const user = session!.user;
-  const membership = session!.active_membership;
 
   return (
     <Screen>
       <PageHeader title="A minha conta" />
       <Card mode="outlined">
         <List.Item title={user.full_name} description={user.email} left={(p) => <List.Icon {...p} icon="account" />} />
-        {membership ? (
-          <List.Item
-            title={membership.tenant.trade_name}
-            description={membership.role_label}
-            left={(p) => <List.Icon {...p} icon="office-building-outline" />}
-          />
-        ) : null}
-        {session!.memberships.length > 1 ? (
-          <Card.Actions>
-            <Button onPress={() => router.navigate('/select-tenant')}>Mudar de empresa</Button>
-          </Card.Actions>
-        ) : null}
+        <List.Item
+          title="Perfil"
+          description={session!.role_label}
+          left={(p) => <List.Icon {...p} icon="badge-account-outline" />}
+        />
       </Card>
       <Card mode="outlined">
         <Card.Title title="Alterar palavra-passe" subtitle="Todas as sessões abertas serão terminadas." />

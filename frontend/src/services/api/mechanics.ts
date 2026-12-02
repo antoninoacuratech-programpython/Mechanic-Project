@@ -13,7 +13,6 @@ import { endpoints } from './endpoints';
 
 export interface MechanicListParams {
   search?: string;
-  workshop?: string;
   specialty?: string;
   is_active?: boolean;
   page_size?: number;

@@ -12,29 +12,23 @@ from apps.service_orders.models import (
     ServiceOrderTask,
 )
 from apps.vehicles.tests.factories import VehicleFactory
-from apps.workshops.tests.factories import WorkshopFactory
 
 
 class _Parties(factory.django.DjangoModelFactory):
-    """Requer `tenant=`; oficina, cliente e veículo coerentes."""
+    """Cliente e veículo coerentes (o veículo pertence ao cliente)."""
 
     class Meta:
         abstract = True
 
-    workshop = factory.SubFactory(WorkshopFactory, tenant=factory.SelfAttribute("..tenant"))
-    customer = factory.SubFactory(CustomerFactory, tenant=factory.SelfAttribute("..tenant"))
-    vehicle = factory.SubFactory(
-        VehicleFactory,
-        tenant=factory.SelfAttribute("..tenant"),
-        customer=factory.SelfAttribute("..customer"),
-    )
+    customer = factory.SubFactory(CustomerFactory)
+    vehicle = factory.SubFactory(VehicleFactory, customer=factory.SelfAttribute("..customer"))
 
 
 class ServiceOrderFactory(_Parties):
     class Meta:
         model = ServiceOrder
 
-    number = factory.Sequence(lambda n: f"TST-2026-{n:06d}")
+    number = factory.Sequence(lambda n: f"OS-TST-2026-{n:06d}")
     mileage_in = 10_000
 
 
@@ -65,12 +59,6 @@ class TaskFactory(factory.django.DjangoModelFactory):
     class Meta:
         model = ServiceOrderTask
 
-    service_order = factory.SubFactory(
-        ServiceOrderFactory, tenant=factory.SelfAttribute("..tenant")
-    )
-    mechanic = factory.SubFactory(
-        "apps.mechanics.tests.factories.MechanicFactory",
-        tenant=factory.SelfAttribute("..tenant"),
-        workshop=factory.SelfAttribute("..service_order.workshop"),
-    )
+    service_order = factory.SubFactory(ServiceOrderFactory)
+    mechanic = factory.SubFactory("apps.mechanics.tests.factories.MechanicFactory")
     title = "Substituir pastilhas"

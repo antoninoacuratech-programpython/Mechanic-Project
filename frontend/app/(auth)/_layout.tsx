@@ -4,8 +4,8 @@ import { FullScreenLoading } from '@/components/FullScreenLoading';
 import { useAuth } from '@/contexts/AuthContext';
 import { homeFor } from '@/navigation/destination';
 
-// Ecrãs que funcionam com sessão aberta: links de e-mail e mudança de empresa.
-const ALWAYS_OPEN = ['/accept-invite', '/reset-password', '/select-tenant'];
+// Ecrãs que funcionam com sessão aberta (link de recuperação enviado por e-mail).
+const ALWAYS_OPEN = ['/reset-password'];
 
 export default function AuthGroupLayout() {
   const { status, session } = useAuth();
@@ -15,9 +15,6 @@ export default function AuthGroupLayout() {
   if (status === 'signedIn' && !ALWAYS_OPEN.includes(pathname)) {
     const destination = homeFor(status, session);
     if (destination && destination !== pathname) return <Redirect href={destination} />;
-  }
-  if (status === 'signedOut' && pathname === '/select-tenant') {
-    return <Redirect href="/login" />;
   }
   return <Slot />;
 }

@@ -3,10 +3,9 @@ import { useEffect, useState } from 'react';
 import { Controller, useForm } from 'react-hook-form';
 import { StyleSheet, View } from 'react-native';
 import { Card, Switch, Text } from 'react-native-paper';
-
-import { Button } from '@/components/Button';
 import { z } from 'zod';
 
+import { Button } from '@/components/Button';
 import { FormTextField } from '@/components/FormTextField';
 import { PageHeader } from '@/components/PageHeader';
 import { QueryState } from '@/components/QueryState';
@@ -15,17 +14,20 @@ import { usePermission } from '@/contexts/AuthContext';
 import { useFeedback } from '@/contexts/FeedbackContext';
 import { getErrorMessage } from '@/services/api/errors';
 import { colors, spacing } from '@/theme/tokens';
-import type { Company } from '@/types/api';
+import type { Oficina } from '@/types/api';
 import { applyFieldErrors } from '@/utils/formErrors';
 
-import { useCompany, useCompanySubscription, useUpdateCompany } from './queries';
-import { SubscriptionCard } from './SubscriptionCard';
+import { useOficina, useUpdateOficina } from './queries';
 
 const schema = z.object({
-  legal_name: z.string().trim().min(1, 'Indique a razão social.'),
-  trade_name: z.string().trim().min(1, 'Indique o nome comercial.'),
+  name: z.string().trim().min(1, 'Indique o nome da oficina.'),
+  legal_name: z.string().trim(),
+  nif: z.string().trim(),
   email: z.union([z.literal(''), z.string().trim().email('E-mail inválido.')]),
   phone: z.string().trim(),
+  address: z.string().trim(),
+  city: z.string().trim(),
+  province: z.string().trim(),
   default_vat_rate: z
     .string()
     .trim()
@@ -35,100 +37,73 @@ const schema = z.object({
 });
 type FormValues = z.infer<typeof schema>;
 
-function toForm(company: Company): FormValues {
+function toForm(oficina: Oficina): FormValues {
   return {
-    legal_name: company.legal_name,
-    trade_name: company.trade_name,
-    email: company.email,
-    phone: company.phone,
-    default_vat_rate: company.settings.default_vat_rate ?? '',
-    quote_validity_days: String(company.settings.quote_validity_days),
-    allow_negative_stock: company.settings.allow_negative_stock,
+    name: oficina.name,
+    legal_name: oficina.legal_name,
+    nif: oficina.nif,
+    email: oficina.email,
+    phone: oficina.phone,
+    address: oficina.address,
+    city: oficina.city,
+    province: oficina.province,
+    default_vat_rate: oficina.default_vat_rate ?? '',
+    quote_validity_days: String(oficina.quote_validity_days),
+    allow_negative_stock: oficina.allow_negative_stock,
   };
 }
 
-function CompanyForm({ company, canEdit }: { company: Company; canEdit: boolean }) {
-  const update = useUpdateCompany();
+function OficinaForm({ oficina, canEdit }: { oficina: Oficina; canEdit: boolean }) {
+  const update = useUpdateOficina();
   const { notify } = useFeedback();
   const [formError, setFormError] = useState<string | null>(null);
   const { control, handleSubmit, reset, setError, formState } = useForm<FormValues>({
     resolver: zodResolver(schema),
-    defaultValues: toForm(company),
+    defaultValues: toForm(oficina),
   });
 
-  useEffect(() => reset(toForm(company)), [company, reset]);
+  useEffect(() => reset(toForm(oficina)), [oficina, reset]);
 
   const onSubmit = handleSubmit(async (values) => {
     setFormError(null);
     try {
       await update.mutateAsync({
-        legal_name: values.legal_name,
-        trade_name: values.trade_name,
-        email: values.email,
-        phone: values.phone,
-        settings: {
-          default_vat_rate: values.default_vat_rate ? values.default_vat_rate.replace(',', '.') : null,
-          quote_validity_days: Number(values.quote_validity_days),
-          allow_negative_stock: values.allow_negative_stock,
-        },
+        ...values,
+        default_vat_rate: values.default_vat_rate ? values.default_vat_rate.replace(',', '.') : null,
+        quote_validity_days: Number(values.quote_validity_days),
       });
-      notify('Dados da empresa guardados.');
+      notify('Dados da oficina guardados.');
     } catch (error) {
-      const mapped = applyFieldErrors(error, setError, {
-        default_vat_rate: 'default_vat_rate',
-        quote_validity_days: 'quote_validity_days',
-      });
-      if (!mapped) setFormError(getErrorMessage(error));
+      if (!applyFieldErrors(error, setError)) setFormError(getErrorMessage(error));
     }
   });
 
+  const field = (name: keyof FormValues, label: string, extra: object = {}) => (
+    <View style={styles.half}>
+      <FormTextField control={control} name={name} label={label} disabled={!canEdit} {...extra} />
+    </View>
+  );
+
   return (
     <Card mode="outlined">
-      <Card.Title title="Dados e configurações" subtitle={`NIF ${company.nif} · ${company.status_label}`} />
       <Card.Content style={styles.form}>
         <View style={styles.row}>
-          <View style={styles.half}>
-            <FormTextField control={control} name="legal_name" label="Razão social" disabled={!canEdit} />
-          </View>
-          <View style={styles.half}>
-            <FormTextField control={control} name="trade_name" label="Nome comercial" disabled={!canEdit} />
-          </View>
+          {field('name', 'Nome da oficina')}
+          {field('legal_name', 'Razão social')}
         </View>
         <View style={styles.row}>
-          <View style={styles.half}>
-            <FormTextField
-              control={control}
-              name="email"
-              label="E-mail"
-              keyboardType="email-address"
-              autoCapitalize="none"
-              disabled={!canEdit}
-            />
-          </View>
-          <View style={styles.half}>
-            <FormTextField control={control} name="phone" label="Telefone" keyboardType="phone-pad" disabled={!canEdit} />
-          </View>
+          {field('nif', 'NIF')}
+          {field('phone', 'Telefone', { keyboardType: 'phone-pad' })}
+          {field('email', 'E-mail', { keyboardType: 'email-address', autoCapitalize: 'none' })}
         </View>
         <View style={styles.row}>
-          <View style={styles.half}>
-            <FormTextField
-              control={control}
-              name="default_vat_rate"
-              label="Taxa de IVA por omissão (%)"
-              keyboardType="decimal-pad"
-              hint="Obrigatória antes de emitir orçamentos (Fase 3)."
-              disabled={!canEdit}
-            />
-          </View>
-          <View style={styles.half}>
-            <FormTextField
-              control={control}
-              name="quote_validity_days"
-              label="Validade dos orçamentos (dias)"
-              keyboardType="number-pad"
-              disabled={!canEdit}
-            />
-          </View>
+          {field('address', 'Morada')}
+          {field('city', 'Cidade')}
+          {field('province', 'Província')}
+        </View>
+        <View style={styles.row}>
+          {field('default_vat_rate', 'Taxa de IVA por omissão (%)', { keyboardType: 'decimal-pad' })}
+          {field('quote_validity_days', 'Validade dos orçamentos (dias)', { keyboardType: 'number-pad' })}
         </View>
         <Controller
           control={control}
@@ -136,15 +111,14 @@ function CompanyForm({ company, canEdit }: { company: Company; canEdit: boolean 
           render={({ field: { value, onChange } }) => (
             <View style={styles.switchRow}>
               <Text variant="bodyLarge" style={styles.flex}>
-                Permitir stock negativo
+                Permitir estoque negativo
               </Text>
               <Switch value={value} onValueChange={onChange} disabled={!canEdit} />
             </View>
           )}
         />
         <Text variant="bodySmall" style={styles.muted}>
-          Moeda: {company.settings.currency} · Fuso horário: {company.settings.timezone}. O NIF e o
-          plano são geridos pelo suporte SysMach.
+          Moeda: {oficina.currency} (Kz) · Fuso horário: {oficina.timezone}
         </Text>
         {formError ? <Text style={styles.error}>{formError}</Text> : null}
         {canEdit ? (
@@ -163,23 +137,16 @@ function CompanyForm({ company, canEdit }: { company: Company; canEdit: boolean 
   );
 }
 
+/** Dados da oficina: identificação, contactos e regras de orçamento/estoque. */
 export function CompanyScreen() {
-  const canEdit = usePermission('tenant.change');
-  const canSeeSubscription = usePermission('subscription.view');
-  const company = useCompany();
-  const subscription = useCompanySubscription(canSeeSubscription);
-
+  const canEdit = usePermission('oficina.change');
+  const oficina = useOficina();
   return (
     <Screen>
-      <PageHeader title="Empresa" subtitle="Dados da empresa, configurações e assinatura." />
-      <QueryState query={company} loadingMessage="A carregar a empresa…">
-        {(data) => <CompanyForm company={data} canEdit={canEdit} />}
+      <PageHeader title="Dados da oficina" subtitle="Aparecem nos orçamentos e ordens de serviço." />
+      <QueryState query={oficina} loadingMessage="A carregar a oficina…">
+        {(data) => <OficinaForm oficina={data} canEdit={canEdit} />}
       </QueryState>
-      {canSeeSubscription ? (
-        <QueryState query={subscription} loadingMessage="A carregar a assinatura…">
-          {(data) => <SubscriptionCard subscription={data} />}
-        </QueryState>
-      ) : null}
     </Screen>
   );
 }
@@ -187,7 +154,7 @@ export function CompanyScreen() {
 const styles = StyleSheet.create({
   form: { gap: spacing.sm },
   row: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm },
-  half: { flexGrow: 1, flexBasis: 260 },
+  half: { flexGrow: 1, flexBasis: 220 },
   switchRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.md, paddingVertical: spacing.sm },
   flex: { flex: 1 },
   muted: { color: colors.textMuted },

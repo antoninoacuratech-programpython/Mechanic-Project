@@ -15,7 +15,7 @@ import { useFeedback } from '@/contexts/FeedbackContext';
 import { getErrorMessage } from '@/services/api/errors';
 import { fontFamily } from '@/theme/fonts';
 import { colors, spacing } from '@/theme/tokens';
-import type { PartDetail, StockLevel, StockMovement } from '@/types/api';
+import type { PartDetail, StockMovement } from '@/types/api';
 import { formatDateTime, formatKz, formatQty } from '@/utils/format';
 
 import { PartFormDialog, StockActionDialog, type StockMode } from './dialogs';
@@ -47,7 +47,7 @@ function ReverseDialog({ movement, onDismiss }: { movement: StockMovement | null
         <Dialog.Title>Corrigir movimento</Dialog.Title>
         <Dialog.Content style={styles.dialogContent}>
           <Text>
-            {movement.movement_type_label} de {formatQty(movement.quantity, movement.part.unit)} em {movement.workshop.name},{' '}
+            {movement.movement_type_label} de {formatQty(movement.quantity, movement.part.unit)},{' '}
             {formatDateTime(movement.created_at)}.
           </Text>
           <Text style={styles.muted}>É registado o movimento inverso; o original fica no histórico.</Text>
@@ -67,9 +67,10 @@ function ReverseDialog({ movement, onDismiss }: { movement: StockMovement | null
 
 function Summary({ part }: { part: PartDetail }) {
   const items: [string, string][] = [
-    ['Stock total', formatQty(part.total_quantity, part.unit)],
-    ['Stock mínimo', formatQty(part.min_stock, part.unit)],
-    ['Custo médio', formatKz(part.average_cost)],
+    ['Estoque', formatQty(part.quantity, part.unit)],
+    ['Estoque mínimo', formatQty(part.min_stock, part.unit)],
+    ['Localização', part.location || '—'],
+    ...(part.average_cost !== undefined ? [['Custo médio', formatKz(part.average_cost)] as [string, string]] : []),
     ['Preço de venda', formatKz(part.sale_price)],
   ];
   return (
@@ -87,10 +88,10 @@ function Summary({ part }: { part: PartDetail }) {
 function PartBody({ part }: { part: PartDetail }) {
   const canManage = usePermission('inventory.manage');
   const canAdjust = usePermission('inventory.adjust');
+  const canSeeCost = usePermission('inventory.cost');
   const movements = useMovements({ part: part.id });
   const [editing, setEditing] = useState(false);
   const [mode, setMode] = useState<StockMode | null>(null);
-  const [level, setLevel] = useState<StockLevel | null>(null);
   const [reversing, setReversing] = useState<StockMovement | null>(null);
 
   return (
@@ -108,15 +109,17 @@ function PartBody({ part }: { part: PartDetail }) {
                 <Button mode="outlined" icon="scale-balance" onPress={() => setMode('adjust')}>
                   Ajuste
                 </Button>
-                <Button mode="outlined" icon="swap-horizontal" onPress={() => setMode('transfer')}>
-                  Transferir
-                </Button>
               </>
             ) : null}
             {canManage ? (
-              <Button mode="outlined" icon="pencil-outline" onPress={() => setEditing(true)}>
-                Editar
-              </Button>
+              <>
+                <Button mode="outlined" icon="map-marker-outline" onPress={() => setMode('level')}>
+                  Mínimo e localização
+                </Button>
+                <Button mode="outlined" icon="pencil-outline" onPress={() => setEditing(true)}>
+                  Editar
+                </Button>
+              </>
             ) : null}
           </View>
         }
@@ -129,53 +132,9 @@ function PartBody({ part }: { part: PartDetail }) {
           </Text>
         ))}
         {!part.is_active ? <StatusChip label="Inactiva" tone="danger" /> : null}
+        {part.low_stock ? <StatusChip label="Estoque baixo" tone={Number(part.quantity) <= 0 ? 'danger' : 'warning'} /> : null}
       </View>
       <Summary part={part} />
-
-      <SectionCard title="Stock por oficina" icon="warehouse" tag={part.levels.length} flush>
-        {part.levels.length === 0 ? (
-          <Text style={styles.empty}>Ainda sem stock. Registe uma entrada.</Text>
-        ) : (
-          <DataTable
-            rows={part.levels}
-            rowKey={(l) => l.id}
-            columns={[
-              { key: 'workshop', title: 'Oficina', flex: 1.5, minWidth: 180, render: (l) => <Cell strong>{l.workshop.name}</Cell> },
-              { key: 'location', title: 'Localização', minWidth: 140, render: (l) => <Cell>{l.location || '—'}</Cell> },
-              {
-                key: 'qty',
-                title: 'Quantidade',
-                align: 'right',
-                minWidth: 120,
-                render: (l) => {
-                  const low = l.effective_min !== null && Number(l.quantity) <= Number(l.effective_min);
-                  return low ? <StatusChip label={formatQty(l.quantity, part.unit)} tone="warning" /> : <Cell strong>{formatQty(l.quantity, part.unit)}</Cell>;
-                },
-              },
-              { key: 'min', title: 'Mínimo', align: 'right', minWidth: 100, render: (l) => <Cell sub={l.min_stock === null ? 'da peça' : undefined}>{formatQty(l.effective_min, part.unit)}</Cell> },
-              {
-                key: 'edit',
-                title: '',
-                align: 'right',
-                minWidth: 60,
-                render: (l) =>
-                  canManage ? (
-                    <IconButton
-                      icon="pencil-outline"
-                      size={18}
-                      iconColor={colors.navy}
-                      accessibilityLabel={`Mínimo e localização em ${l.workshop.name}`}
-                      onPress={() => {
-                        setLevel(l);
-                        setMode('level');
-                      }}
-                    />
-                  ) : null,
-              },
-            ]}
-          />
-        )}
-      </SectionCard>
 
       <SectionCard title="Histórico de movimentos" icon="right-left" flush>
         <QueryState query={movements} loadingMessage="A carregar movimentos…">
@@ -189,11 +148,12 @@ function PartBody({ part }: { part: PartDetail }) {
                 total={page.count}
                 columns={[
                   { key: 'date', title: 'Data', minWidth: 140, render: (m) => <Cell sub={m.created_by ?? undefined}>{formatDateTime(m.created_at)}</Cell> },
-                  { key: 'workshop', title: 'Oficina', minWidth: 130, render: (m) => <Cell>{m.workshop.name}</Cell> },
                   { key: 'type', title: 'Tipo', minWidth: 170, render: (m) => <StatusChip label={m.movement_type_label} tone={MOVEMENT_TONE[m.movement_type]} /> },
                   { key: 'qty', title: 'Qtd.', align: 'right', minWidth: 90, render: (m) => <Cell strong>{formatQty(m.signed_quantity, part.unit)}</Cell> },
                   { key: 'balance', title: 'Saldo', align: 'right', minWidth: 90, render: (m) => <Cell>{formatQty(m.balance_after, part.unit)}</Cell> },
-                  { key: 'cost', title: 'Custo unit.', align: 'right', minWidth: 120, render: (m) => <Cell>{m.unit_cost ? formatKz(m.unit_cost) : '—'}</Cell> },
+                  ...(canSeeCost
+                    ? [{ key: 'cost', title: 'Custo unit.', align: 'right' as const, minWidth: 120, render: (m: StockMovement) => <Cell>{m.unit_cost ? formatKz(m.unit_cost) : '—'}</Cell> }]
+                    : []),
                   { key: 'reason', title: 'Motivo', flex: 1.5, minWidth: 180, render: (m) => <Cell sub={m.is_reversed ? 'Corrigido' : undefined}>{m.reason || m.reference_type_label}</Cell> },
                   {
                     key: 'reverse',
@@ -213,15 +173,7 @@ function PartBody({ part }: { part: PartDetail }) {
       </SectionCard>
 
       <PartFormDialog visible={editing} part={part} onDismiss={() => setEditing(false)} />
-      <StockActionDialog
-        part={part}
-        mode={mode}
-        level={mode === 'level' ? level : null}
-        onDismiss={() => {
-          setMode(null);
-          setLevel(null);
-        }}
-      />
+      <StockActionDialog part={part} mode={mode} onDismiss={() => setMode(null)} />
       <ReverseDialog movement={reversing} onDismiss={() => setReversing(null)} />
     </>
   );

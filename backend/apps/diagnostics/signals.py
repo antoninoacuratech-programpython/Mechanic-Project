@@ -1,13 +1,11 @@
-from django.db.models.signals import post_save
-from django.dispatch import receiver
-
-from apps.tenants.models import Tenant
-
-from .services import ensure_default_template
+"""Dados por omissão dos diagnósticos."""
 
 
-@receiver(post_save, sender=Tenant, dispatch_uid="diagnostics_default_template")
-def create_default_template(sender, instance: Tenant, created: bool, **kwargs) -> None:
-    """Cada empresa nova começa com a checklist "Inspecção geral" (RF-DIA-03)."""
-    if created and not kwargs.get("raw"):
-        ensure_default_template(instance)
+def create_default_template(sender, **kwargs) -> None:
+    """Depois de `migrate`: garante a checklist "Inspecção geral" (RF-DIA-03).
+
+    Idempotente: só cria a checklist se ainda não existir nenhuma.
+    """
+    from .services import ensure_default_template
+
+    ensure_default_template()

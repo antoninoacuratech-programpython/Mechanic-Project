@@ -5,8 +5,17 @@ from .models import Part, StockMovement
 
 @admin.register(Part)
 class PartAdmin(admin.ModelAdmin):
-    list_display = ["sku", "name", "tenant", "average_cost", "sale_price", "is_active"]
+    list_display = [
+        "sku",
+        "name",
+        "quantity",
+        "min_stock",
+        "average_cost",
+        "sale_price",
+        "is_active",
+    ]
     search_fields = ["sku", "name", "manufacturer_ref"]
+    readonly_fields = ["quantity", "average_cost"]
 
     def has_add_permission(self, request):
         return False
@@ -16,9 +25,9 @@ class PartAdmin(admin.ModelAdmin):
 class StockMovementAdmin(admin.ModelAdmin):
     """Só leitura: os movimentos são imutáveis (RF-INV-04)."""
 
-    list_display = ["created_at", "part", "workshop", "movement_type", "quantity", "balance_after"]
+    list_display = ["created_at", "part", "movement_type", "quantity", "balance_after"]
     list_filter = ["movement_type"]
-    list_select_related = ["part", "workshop"]
+    list_select_related = ["part"]
 
     def has_add_permission(self, request):
         return False

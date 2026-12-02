@@ -1,27 +1,22 @@
-"""Consultas de agendamentos com âmbito de oficina e de perfil (matriz 02 §3)."""
+"""Consultas de agendamentos com âmbito de perfil (matriz 02 §3)."""
 
 from datetime import datetime
 
 from django.db.models import QuerySet
 
-from apps.accounts.models import Membership, Role
+from apps.accounts.models import Role, User
 from apps.mechanics.models import Mechanic
-from apps.tenants.models import Tenant
-from apps.workshops.selectors import accessible_workshop_ids
 
 from .models import BLOCKING_STATUSES, Appointment
 
 
-def appointments_for_membership(*, tenant: Tenant, membership: Membership) -> QuerySet[Appointment]:
-    """Oficinas acessíveis; o Mecânico vê apenas os agendamentos a si atribuídos (L(p))."""
-    queryset = Appointment.objects.filter(
-        tenant=tenant,
-        workshop_id__in=accessible_workshop_ids(tenant=tenant, membership=membership),
-    )
-    if membership.role == Role.MECHANIC:
-        queryset = queryset.filter(assigned_mechanic__user_id=membership.user_id)
+def appointments_for_user(user: User) -> QuerySet[Appointment]:
+    """Todos os agendamentos; o Mecânico vê apenas os que lhe estão atribuídos (L(p))."""
+    queryset = Appointment.objects.all()
+    if user.role == Role.MECHANIC:
+        queryset = queryset.filter(assigned_mechanic__user_id=user.pk)
     return queryset.select_related(
-        "workshop", "customer", "vehicle", "assigned_mechanic", "created_by", "diagnostic"
+        "customer", "vehicle", "assigned_mechanic", "created_by", "diagnostic"
     )
 
 

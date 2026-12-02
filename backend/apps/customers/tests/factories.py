@@ -4,8 +4,6 @@ from apps.customers.models import Customer, CustomerContact, CustomerType
 
 
 class CustomerFactory(factory.django.DjangoModelFactory):
-    """Requer `tenant=` explícito."""
-
     class Meta:
         model = Customer
 
@@ -18,5 +16,5 @@ class CustomerContactFactory(factory.django.DjangoModelFactory):
     class Meta:
         model = CustomerContact
 
-    customer = factory.SubFactory(CustomerFactory, tenant=factory.SelfAttribute("..tenant"))
+    customer = factory.SubFactory(CustomerFactory)
     name = factory.Sequence(lambda n: f"Contacto {n}")

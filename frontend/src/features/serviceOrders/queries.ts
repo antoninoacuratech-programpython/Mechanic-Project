@@ -13,6 +13,7 @@ import {
   getQuote,
   listCatalog,
   listOrders,
+  listServiceCategories,
   listQuotes,
   listTasks,
   moveOrderParts,
@@ -21,6 +22,7 @@ import {
   type QuoteListParams,
   reopenOrder,
   saveCatalogItem,
+  saveServiceCategory,
   sendQuote,
   transitionOrder,
   updateOrder,
@@ -31,6 +33,7 @@ import type { LineInput, OrderStatus, Priority } from '@/types/api';
 
 export const soKeys = {
   catalog: (search: string) => ['catalog', search] as const,
+  serviceCategories: ['catalog', 'categories'] as const,
   quotes: (params: QuoteListParams) => ['quotes', 'list', params] as const,
   quote: (id: string) => ['quotes', 'detail', id] as const,
   orders: (params: OrderListParams) => ['orders', 'list', params] as const,
@@ -38,11 +41,11 @@ export const soKeys = {
   myTasks: ['tasks', 'mine'] as const,
 };
 
-/** Orçamentos, OS, tarefas, diagnósticos e veículos mudam em conjunto. */
+/** Orçamentos, OS, tarefas, diagnósticos, veículos e os contadores dos painéis mudam em conjunto. */
 function useInvalidateAll() {
   const client = useQueryClient();
   return () => {
-    for (const key of ['quotes', 'orders', 'tasks', 'diagnostics', 'vehicles']) {
+    for (const key of ['quotes', 'orders', 'tasks', 'diagnostics', 'vehicles', 'panel']) {
       void client.invalidateQueries({ queryKey: [key] });
     }
   };
@@ -52,6 +55,22 @@ export function useCatalog(search = '') {
   return useQuery({
     queryKey: soKeys.catalog(search),
     queryFn: ({ signal }) => listCatalog({ search: search || undefined }, signal),
+  });
+}
+
+export function useServiceCategories() {
+  return useQuery({
+    queryKey: soKeys.serviceCategories,
+    queryFn: ({ signal }) => listServiceCategories(signal),
+  });
+}
+
+export function useSaveServiceCategory() {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, name }: { id?: string; name: string }) => saveServiceCategory(id, name),
+    // O nome da categoria aparece nos serviços do catálogo.
+    onSuccess: () => void client.invalidateQueries({ queryKey: ['catalog'] }),
   });
 }
 

@@ -175,7 +175,7 @@ export function MechanicsScreen() {
                         {m.employee_code ? ` · ${m.employee_code}` : ''}
                       </Text>
                       <Text style={styles.muted}>
-                        {[m.workshop.name, m.phone, m.user ? `conta: ${m.user.email}` : 'sem acesso à app']
+                        {[m.employee_code, m.phone,m.user ? `conta: ${m.user.email}` : 'sem acesso à app']
                           .filter(Boolean)
                           .join(' · ')}
                         {canSeeCost && m.hourly_cost ? ` · ${formatKz(m.hourly_cost)}/h` : ''}

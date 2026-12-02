@@ -7,7 +7,7 @@ import { useFeedback } from '@/contexts/FeedbackContext';
 import { getErrorMessage } from '@/services/api/errors';
 import type { StockAction } from '@/services/api/inventory';
 import { colors, spacing } from '@/theme/tokens';
-import type { Part, PartDetail, StockLevel, Tool, ToolCondition, Unit } from '@/types/api';
+import type { Part, PartDetail, Tool, ToolCondition, Unit } from '@/types/api';
 import { formatQty } from '@/utils/format';
 
 import {
@@ -17,7 +17,7 @@ import {
   useSaveTool,
   useStockAction,
 } from './queries';
-import { TOOL_CONDITIONS, toDecimal, useSingleWorkshop, WorkshopChips } from './shared';
+import { TOOL_CONDITIONS, toDecimal } from './shared';
 
 const UNITS: { value: Unit; label: string }[] = [
   { value: 'UN', label: 'Unidade' },
@@ -52,6 +52,7 @@ export function PartFormDialog({
   const [newCategory, setNewCategory] = useState('');
   const [salePrice, setSalePrice] = useState('');
   const [minStock, setMinStock] = useState('');
+  const [location, setLocation] = useState('');
   const [active, setActive] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
@@ -66,6 +67,7 @@ export function PartFormDialog({
     setNewCategory('');
     setSalePrice(part ? String(Number(part.sale_price)) : '');
     setMinStock(part ? String(Number(part.min_stock)) : '');
+    setLocation(part?.location ?? '');
     setActive(part?.is_active ?? true);
     setError(null);
   }, [visible, part]);
@@ -100,6 +102,7 @@ export function PartFormDialog({
           category,
           sale_price: price!,
           min_stock: minimum!,
+          location: location.trim(),
           ...(part ? { is_active: active } : {}),
         },
       });
@@ -145,15 +148,16 @@ export function PartFormDialog({
             </View>
             <View style={styles.row}>
               <TextInput mode="outlined" dense label="Preço de venda (Kz)" keyboardType="decimal-pad" value={salePrice} onChangeText={setSalePrice} style={styles.grow} error={price === null} />
-              <TextInput mode="outlined" dense label="Stock mínimo" keyboardType="decimal-pad" value={minStock} onChangeText={setMinStock} style={styles.grow} error={minimum === null} />
+              <TextInput mode="outlined" dense label="Estoque mínimo" keyboardType="decimal-pad" value={minStock} onChangeText={setMinStock} style={styles.grow} error={minimum === null} />
             </View>
+            <TextInput mode="outlined" dense label="Localização (prateleira, armário…)" value={location} onChangeText={setLocation} />
             {part ? (
               <View style={styles.switchRow}>
                 <Switch value={active} onValueChange={setActive} />
                 <Text>{active ? 'Activa (aparece em orçamentos e OS)' : 'Inactiva'}</Text>
               </View>
             ) : (
-              <Text style={styles.muted}>O custo médio é calculado a partir das entradas de stock.</Text>
+              <Text style={styles.muted}>O estoque e o custo médio resultam das entradas de estoque.</Text>
             )}
             {error ? <Text style={styles.error}>{error}</Text> : null}
           </ScrollView>
@@ -171,32 +175,27 @@ export function PartFormDialog({
 
 // --- Movimentos de stock ------------------------------------------------------------------
 
-export type StockMode = 'receive' | 'adjust' | 'transfer' | 'level';
+export type StockMode = 'receive' | 'adjust' | 'level';
 
 const TITLES: Record<StockMode, string> = {
-  receive: 'Entrada de stock',
-  adjust: 'Ajuste de stock',
-  transfer: 'Transferência entre oficinas',
+  receive: 'Entrada de estoque',
+  adjust: 'Ajuste de estoque',
   level: 'Mínimo e localização',
 };
 
 export function StockActionDialog({
   part,
   mode,
-  level,
   onDismiss,
 }: {
   part: PartDetail;
   mode: StockMode | null;
-  /** Nível a editar (modo `level`). */
-  level?: StockLevel | null;
   onDismiss: () => void;
 }) {
   const { notify } = useFeedback();
   const run = useStockAction(part.id);
-  const single = useSingleWorkshop();
-  const [workshop, setWorkshop] = useState<string | null>(null);
-  const [target, setTarget] = useState<string | null>(null);
+  // Mínimo e localização são campos da peça: guardam-se com PATCH parts/{id}/.
+  const savePart = useSavePart();
   const [quantity, setQuantity] = useState('');
   const [direction, setDirection] = useState<'+' | '-'>('+');
   const [cost, setCost] = useState('');
@@ -206,41 +205,40 @@ export function StockActionDialog({
 
   useEffect(() => {
     if (!mode) return;
-    setWorkshop(level?.workshop.id ?? single);
-    setTarget(null);
-    setQuantity(mode === 'level' && level?.min_stock ? String(Number(level.min_stock)) : '');
+    setQuantity(mode === 'level' ? String(Number(part.min_stock)) : '');
     setDirection('+');
     setCost(mode === 'receive' && Number(part.average_cost) ? String(Number(part.average_cost)) : '');
     setReason('');
-    setLocation(level?.location ?? '');
+    setLocation(part.location ?? '');
     setError(null);
-  }, [mode, level, single, part.average_cost]);
+  }, [mode, part.average_cost, part.min_stock, part.location]);
 
   if (!mode) return null;
 
   const qty = toDecimal(quantity);
   const unitCost = toDecimal(cost);
-  const available = part.levels.find((l) => l.workshop.id === workshop)?.quantity;
 
   let action: StockAction | null = null;
-  if (workshop) {
-    if (mode === 'receive' && qty && Number(qty) > 0 && unitCost !== null) {
-      action = { action: 'receive', input: { workshop, quantity: qty, unit_cost: unitCost, reason: reason.trim() } };
-    } else if (mode === 'adjust' && qty && Number(qty) > 0 && reason.trim()) {
-      action = { action: 'adjust', input: { workshop, delta: direction === '-' ? `-${qty}` : qty, reason: reason.trim() } };
-    } else if (mode === 'transfer' && target && qty && Number(qty) > 0) {
-      action = { action: 'transfer', input: { source: workshop, target, quantity: qty, reason: reason.trim() } };
-    } else if (mode === 'level' && (quantity.trim() === '' || qty !== null)) {
-      action = { action: 'level', input: { workshop, min_stock: quantity.trim() ? qty : null, location: location.trim() } };
-    }
+  if (mode === 'receive' && qty && Number(qty) > 0 && unitCost !== null) {
+    action = { action: 'receive', input: { quantity: qty, unit_cost: unitCost, reason: reason.trim() } };
+  } else if (mode === 'adjust' && qty && Number(qty) > 0 && reason.trim()) {
+    action = { action: 'adjust', input: { delta: direction === '-' ? `-${qty}` : qty, reason: reason.trim() } };
   }
+  const minimum = quantity.trim() ? qty : '0';
+  const ready = mode === 'level' ? minimum !== null : action !== null;
+  const pending = run.isPending || savePart.isPending;
 
   const submit = async () => {
-    if (!action) return;
+    if (!ready) return;
     setError(null);
     try {
-      await run.mutateAsync(action);
-      notify(mode === 'level' ? 'Definições do stock guardadas.' : 'Movimento registado.');
+      if (mode === 'level') {
+        await savePart.mutateAsync({ id: part.id, input: { min_stock: minimum!, location: location.trim() } });
+        notify('Mínimo e localização guardados.');
+      } else {
+        await run.mutateAsync(action!);
+        notify('Movimento registado.');
+      }
       onDismiss();
     } catch (err) {
       setError(getErrorMessage(err));
@@ -256,15 +254,9 @@ export function StockActionDialog({
             <Text style={styles.muted}>
               {part.sku} · {part.name}
             </Text>
-            {mode === 'level' && level ? (
-              <Text variant="labelLarge">{level.workshop.name}</Text>
-            ) : (
-              <WorkshopChips value={workshop} onChange={setWorkshop} label={mode === 'transfer' ? 'Oficina de origem' : 'Oficina'} />
-            )}
-            {workshop && mode !== 'level' ? (
-              <Text style={styles.muted}>Stock actual nesta oficina: {formatQty(available ?? '0', part.unit)}</Text>
+            {mode !== 'level' ? (
+              <Text style={styles.muted}>Estoque actual: {formatQty(part.quantity, part.unit)}</Text>
             ) : null}
-            {mode === 'transfer' ? <WorkshopChips value={target} onChange={setTarget} label="Oficina de destino" exclude={workshop} /> : null}
             {mode === 'adjust' ? (
               <SegmentedButtons
                 value={direction}
@@ -277,7 +269,7 @@ export function StockActionDialog({
             ) : null}
             {mode === 'level' ? (
               <>
-                <TextInput mode="outlined" dense label="Stock mínimo nesta oficina (vazio = o da peça)" keyboardType="decimal-pad" value={quantity} onChangeText={setQuantity} error={quantity.trim() !== '' && qty === null} />
+                <TextInput mode="outlined" dense label={`Estoque mínimo (${part.unit_label.toLowerCase()})`} keyboardType="decimal-pad" value={quantity} onChangeText={setQuantity} error={quantity.trim() !== '' && qty === null} />
                 <TextInput mode="outlined" dense label="Localização (prateleira, armário…)" value={location} onChangeText={setLocation} />
               </>
             ) : (
@@ -303,7 +295,7 @@ export function StockActionDialog({
         </Dialog.ScrollArea>
         <Dialog.Actions>
           <Button onPress={onDismiss}>Cancelar</Button>
-          <Button mode="contained" disabled={!action || run.isPending} loading={run.isPending} onPress={() => void submit()}>
+          <Button mode="contained" disabled={!ready || pending} loading={pending} onPress={() => void submit()}>
             Confirmar
           </Button>
         </Dialog.Actions>
@@ -316,8 +308,6 @@ export function StockActionDialog({
 
 export function ToolDialog({ visible, tool, onDismiss }: { visible: boolean; tool: Tool | null; onDismiss: () => void }) {
   const save = useSaveTool();
-  const single = useSingleWorkshop();
-  const [workshop, setWorkshop] = useState<string | null>(null);
   const [code, setCode] = useState('');
   const [name, setName] = useState('');
   const [condition, setCondition] = useState<ToolCondition>('OPERACIONAL');
@@ -327,16 +317,15 @@ export function ToolDialog({ visible, tool, onDismiss }: { visible: boolean; too
 
   useEffect(() => {
     if (!visible) return;
-    setWorkshop(tool?.workshop.id ?? single);
     setCode(tool?.code ?? '');
     setName(tool?.name ?? '');
     setCondition(tool?.condition ?? 'OPERACIONAL');
     setLocation(tool?.location ?? '');
     setNotes(tool?.notes ?? '');
     setError(null);
-  }, [visible, tool, single]);
+  }, [visible, tool]);
 
-  const ready = workshop && code.trim() && name.trim();
+  const ready = code.trim() && name.trim();
 
   const submit = async () => {
     if (!ready) return;
@@ -344,7 +333,7 @@ export function ToolDialog({ visible, tool, onDismiss }: { visible: boolean; too
     try {
       await save.mutateAsync({
         id: tool?.id,
-        input: { workshop: workshop!, code: code.trim(), name: name.trim(), condition, location: location.trim(), notes: notes.trim() },
+        input: { code: code.trim(), name: name.trim(), condition, location: location.trim(), notes: notes.trim() },
       });
       onDismiss();
     } catch (err) {
@@ -358,7 +347,6 @@ export function ToolDialog({ visible, tool, onDismiss }: { visible: boolean; too
         <Dialog.Title>{tool ? 'Editar ferramenta' : 'Nova ferramenta'}</Dialog.Title>
         <Dialog.ScrollArea style={styles.scrollArea}>
           <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
-            <WorkshopChips value={workshop} onChange={setWorkshop} />
             <View style={styles.row}>
               <TextInput mode="outlined" dense label="Código" value={code} onChangeText={setCode} style={styles.small} autoCapitalize="characters" />
               <TextInput mode="outlined" dense label="Nome" value={name} onChangeText={setName} style={styles.grow} />

@@ -4,7 +4,7 @@ from django.db import transaction
 from django.utils import timezone
 from rest_framework import serializers
 
-from apps.accounts.models import Membership, Role
+from apps.accounts.models import Role, User
 from apps.appointments import services as appointment_services
 from apps.appointments.models import AppointmentStatus
 from apps.core.audit import audit
@@ -12,10 +12,9 @@ from apps.core.exceptions import DomainError
 from apps.customers.services import ensure_customer_active
 from apps.files import services as file_services
 from apps.mechanics.models import Mechanic
-from apps.tenants.models import Tenant
+from apps.mechanics.selectors import mechanic_for_user
 from apps.vehicles.models import MileageSource
 from apps.vehicles.services import record_mileage
-from apps.workshops.selectors import accessible_workshop_ids
 
 from . import selectors
 from .models import (
@@ -47,12 +46,12 @@ def _field_error(field: str, message: str) -> serializers.ValidationError:
 # --- Checklists --------------------------------------------------------------------
 
 
-def ensure_default_template(tenant: Tenant) -> InspectionTemplate:
-    """Idempotente: cria a checklist "Inspecção geral" se a empresa não tiver nenhuma."""
-    existing = InspectionTemplate.objects.filter(tenant=tenant).first()
+def ensure_default_template() -> InspectionTemplate:
+    """Idempotente: cria a checklist "Inspecção geral" se ainda não existir nenhuma."""
+    existing = InspectionTemplate.objects.order_by("created_at").first()
     if existing:
         return existing
-    template = InspectionTemplate.objects.create(tenant=tenant, name=DEFAULT_TEMPLATE_NAME)
+    template = InspectionTemplate.objects.create(name=DEFAULT_TEMPLATE_NAME)
     _replace_items(template, [{"group": g, "label": label} for g, label in DEFAULT_TEMPLATE_ITEMS])
     return template
 
@@ -69,7 +68,6 @@ def _replace_items(template: InspectionTemplate, items: list[dict]) -> None:
     InspectionItem.objects.bulk_create(
         [
             InspectionItem(
-                tenant=template.tenant,
                 template=template,
                 group=item["group"].strip(),
                 label=item["label"].strip(),
@@ -81,10 +79,10 @@ def _replace_items(template: InspectionTemplate, items: list[dict]) -> None:
 
 
 @transaction.atomic
-def create_template(*, tenant: Tenant, name: str, items: list[dict], request=None):
-    template = InspectionTemplate.objects.create(tenant=tenant, name=name.strip())
+def create_template(*, name: str, items: list[dict], request=None):
+    template = InspectionTemplate.objects.create(name=name.strip())
     _replace_items(template, items)
-    audit("inspection_template.created", request=request, tenant=tenant, entity=template)
+    audit("inspection_template.created", request=request, entity=template)
     return template
 
 
@@ -97,17 +95,15 @@ def update_template(*, template: InspectionTemplate, request=None, **data):
     template.save()
     if "items" in data:
         _replace_items(template, data["items"])
-    audit("inspection_template.changed", request=request, tenant=template.tenant, entity=template)
+    audit("inspection_template.changed", request=request, entity=template)
     return template
 
 
 # --- Criação -----------------------------------------------------------------------
 
 
-def _own_mechanic(membership: Membership) -> Mechanic:
-    mechanic = Mechanic.objects.filter(
-        tenant=membership.tenant, user_id=membership.user_id, is_active=True
-    ).first()
+def _own_mechanic(user: User) -> Mechanic:
+    mechanic = mechanic_for_user(user)
     if mechanic is None:
         raise DomainError(
             "O seu utilizador não tem perfil de mecânico activo. Peça à gestão para o criar.",
@@ -126,7 +122,7 @@ def _fill_from_appointment(values: dict) -> None:
         raise DomainError(
             "Este agendamento já tem um diagnóstico.", code="APPOINTMENT_ALREADY_DIAGNOSED"
         )
-    for field in ("workshop", "customer", "vehicle"):
+    for field in ("customer", "vehicle"):
         given = values.get(field)
         if given is not None and given != getattr(appointment, field):
             raise _field_error(field, "Não corresponde ao agendamento.")
@@ -135,15 +131,10 @@ def _fill_from_appointment(values: dict) -> None:
         values["performed_by"] = appointment.assigned_mechanic
 
 
-def _validate(membership: Membership, values: dict) -> None:
-    for field in ("workshop", "customer", "vehicle"):
+def _validate(values: dict) -> None:
+    for field in ("customer", "vehicle"):
         if values.get(field) is None:
             raise _field_error(field, "Campo obrigatório.")
-    workshop = values["workshop"]
-    if workshop.id not in accessible_workshop_ids(tenant=membership.tenant, membership=membership):
-        raise _field_error("workshop", "Registo não encontrado.")
-    if not workshop.is_active:
-        raise DomainError("A oficina está desactivada.", code="WORKSHOP_INACTIVE")
     ensure_customer_active(values["customer"])
     vehicle = values["vehicle"]
     if vehicle.customer_id != values["customer"].id:
@@ -151,17 +142,14 @@ def _validate(membership: Membership, values: dict) -> None:
     if not vehicle.is_active:
         raise DomainError("O veículo está desactivado.", code="VEHICLE_INACTIVE")
     mechanic = values.get("performed_by")
-    if mechanic is not None:
-        if mechanic.workshop_id != workshop.id:
-            raise _field_error("performed_by", "O técnico não trabalha nesta oficina.")
-        if not mechanic.is_active:
-            raise DomainError("O mecânico está desactivado.", code="MECHANIC_INACTIVE")
+    if mechanic is not None and not mechanic.is_active:
+        raise DomainError("O mecânico está desactivado.", code="MECHANIC_INACTIVE")
 
 
 @transaction.atomic
 def create_diagnostic(
     *,
-    membership: Membership,
+    user: User,
     mileage_in: int,
     customer_complaint: str,
     symptoms: list[str] | None = None,
@@ -172,18 +160,17 @@ def create_diagnostic(
 ) -> Diagnostic:
     values = {
         key: data.get(key)
-        for key in ("workshop", "customer", "vehicle", "appointment", "performed_by", "template")
+        for key in ("customer", "vehicle", "appointment", "performed_by", "template")
     }
     _fill_from_appointment(values)
-    if membership.role == Role.MECHANIC:
+    if user.role == Role.MECHANIC:
         # O mecânico regista sempre em seu nome.
-        values["performed_by"] = _own_mechanic(membership)
-    _validate(membership, values)
+        values["performed_by"] = _own_mechanic(user)
+    _validate(values)
     if values["template"] is None:
-        values["template"] = selectors.default_template(membership.tenant)
+        values["template"] = selectors.default_template()
 
     diagnostic = Diagnostic.objects.create(
-        tenant=membership.tenant,
         mileage_in=mileage_in,
         customer_complaint=customer_complaint.strip(),
         created_by=actor,
@@ -205,7 +192,7 @@ def create_diagnostic(
         appointment_services.transition(
             appointment=appointment, to=AppointmentStatus.EM_ATENDIMENTO, request=request
         )
-    audit("diagnostic.created", request=request, tenant=diagnostic.tenant, entity=diagnostic)
+    audit("diagnostic.created", request=request, entity=diagnostic)
     return diagnostic
 
 
@@ -224,7 +211,6 @@ def _replace_symptoms(diagnostic: Diagnostic, symptoms: list[str]) -> None:
     DiagnosticSymptom.objects.bulk_create(
         [
             DiagnosticSymptom(
-                tenant=diagnostic.tenant,
                 diagnostic=diagnostic,
                 description=text.strip(),
                 position=i,
@@ -239,7 +225,6 @@ def _replace_findings(diagnostic: Diagnostic, findings: list[dict]) -> None:
     DiagnosticFinding.objects.bulk_create(
         [
             DiagnosticFinding(
-                tenant=diagnostic.tenant,
                 diagnostic=diagnostic,
                 description=item["description"].strip(),
                 severity=item["severity"],
@@ -266,7 +251,6 @@ def _replace_results(diagnostic: Diagnostic, results: list[dict]) -> None:
     InspectionResult.objects.bulk_create(
         [
             InspectionResult(
-                tenant=diagnostic.tenant,
                 diagnostic=diagnostic,
                 item=item["item"],
                 condition=item["condition"],
@@ -281,21 +265,17 @@ _TEXT_FIELDS = ("customer_complaint", "technical_diagnosis", "recommendations")
 
 
 @transaction.atomic
-def update_diagnostic(
-    *, diagnostic: Diagnostic, membership: Membership, request=None, **data
-) -> Diagnostic:
+def update_diagnostic(*, diagnostic: Diagnostic, user: User, request=None, **data) -> Diagnostic:
     _ensure_open(diagnostic)
     changed = []
     for field in _TEXT_FIELDS:
         if field in data and data[field].strip() != getattr(diagnostic, field):
             setattr(diagnostic, field, data[field].strip())
             changed.append(field)
-    if "performed_by" in data and membership.role != Role.MECHANIC:
+    if "performed_by" in data and user.role != Role.MECHANIC:
         mechanic = data["performed_by"]
-        if mechanic is not None and (
-            mechanic.workshop_id != diagnostic.workshop_id or not mechanic.is_active
-        ):
-            raise _field_error("performed_by", "O técnico tem de estar activo nesta oficina.")
+        if mechanic is not None and not mechanic.is_active:
+            raise _field_error("performed_by", "O técnico tem de estar activo.")
         if mechanic != diagnostic.performed_by:
             diagnostic.performed_by = mechanic
             changed.append("performed_by")
@@ -312,7 +292,6 @@ def update_diagnostic(
         audit(
             "diagnostic.changed",
             request=request,
-            tenant=diagnostic.tenant,
             entity=diagnostic,
             changes={"fields": changed},
         )
@@ -328,7 +307,7 @@ def conclude(*, diagnostic: Diagnostic, request=None) -> Diagnostic:
     diagnostic.status = DiagnosticStatus.CONCLUIDO
     diagnostic.completed_at = timezone.now()
     diagnostic.save(update_fields=["status", "completed_at", "updated_at"])
-    audit("diagnostic.concluded", request=request, tenant=diagnostic.tenant, entity=diagnostic)
+    audit("diagnostic.concluded", request=request, entity=diagnostic)
     return diagnostic
 
 
@@ -338,7 +317,7 @@ def reopen(*, diagnostic: Diagnostic, request=None) -> Diagnostic:
     diagnostic.status = DiagnosticStatus.EM_CURSO
     diagnostic.completed_at = None
     diagnostic.save(update_fields=["status", "completed_at", "updated_at"])
-    audit("diagnostic.reopened", request=request, tenant=diagnostic.tenant, entity=diagnostic)
+    audit("diagnostic.reopened", request=request, entity=diagnostic)
     return diagnostic
 
 
@@ -352,19 +331,17 @@ def add_photo(*, diagnostic: Diagnostic, upload, caption="", actor=None, request
         raise DomainError(
             f"Máximo de {MAX_PHOTOS} fotografias por diagnóstico.", code="PHOTO_LIMIT_REACHED"
         )
-    stored = file_services.store_file(
-        tenant=diagnostic.tenant, module="diagnostics", upload=upload, actor=actor
-    )
+    stored = file_services.store_file(module="diagnostics", upload=upload, actor=actor)
     photo = DiagnosticPhoto.objects.create(
-        tenant=diagnostic.tenant, diagnostic=diagnostic, file=stored, caption=caption.strip()
+        diagnostic=diagnostic, file=stored, caption=caption.strip()
     )
-    audit("diagnostic.photo_added", request=request, tenant=diagnostic.tenant, entity=photo)
+    audit("diagnostic.photo_added", request=request, entity=photo)
     return photo
 
 
 def remove_photo(*, photo: DiagnosticPhoto, request=None) -> None:
     _ensure_open(photo.diagnostic)
-    audit("diagnostic.photo_removed", request=request, tenant=photo.tenant, entity=photo)
+    audit("diagnostic.photo_removed", request=request, entity=photo)
     stored = photo.file
     photo.delete()
     file_services.delete_file(stored)

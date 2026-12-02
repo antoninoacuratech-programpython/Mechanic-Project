@@ -8,7 +8,6 @@ import { useFeedback } from '@/contexts/FeedbackContext';
 import { CustomerPicker } from '@/features/customers/CustomerPicker';
 import { useMechanics } from '@/features/mechanics/queries';
 import { useVehicles } from '@/features/vehicles/queries';
-import { useWorkshops } from '@/features/workshops/queries';
 import { ApiError, getErrorMessage } from '@/services/api/errors';
 import { colors, spacing, statusColors } from '@/theme/tokens';
 import type { Appointment, AppointmentConflict, CustomerRef } from '@/types/api';
@@ -37,8 +36,6 @@ interface Props {
 export function AppointmentFormDialog({ visible, appointment, defaultDate, onDismiss }: Props) {
   const save = useSaveAppointment();
   const { notify } = useFeedback();
-  const workshops = useWorkshops('');
-  const [workshopId, setWorkshopId] = useState<string | null>(null);
   const [customer, setCustomer] = useState<CustomerRef | null>(null);
   const [vehicleId, setVehicleId] = useState<string | null>(null);
   const [mechanicId, setMechanicId] = useState<string | null>(null);
@@ -51,8 +48,7 @@ export function AppointmentFormDialog({ visible, appointment, defaultDate, onDis
   const [conflicts, setConflicts] = useState<AppointmentConflict[] | null>(null);
 
   const vehicles = useVehicles({ customer: customer?.id, is_active: true }, Boolean(customer));
-  const mechanics = useMechanics({ workshop: workshopId ?? undefined, is_active: true });
-  const activeWorkshops = (workshops.data?.results ?? []).filter((w) => w.is_active);
+  const mechanics = useMechanics({ is_active: true });
 
   useEffect(() => {
     if (!visible) return;
@@ -60,7 +56,6 @@ export function AppointmentFormDialog({ visible, appointment, defaultDate, onDis
     setConflicts(null);
     if (appointment) {
       const start = new Date(appointment.start_at);
-      setWorkshopId(appointment.workshop.id);
       setCustomer(appointment.customer);
       setVehicleId(appointment.vehicle.id);
       setMechanicId(appointment.assigned_mechanic?.id ?? null);
@@ -70,7 +65,6 @@ export function AppointmentFormDialog({ visible, appointment, defaultDate, onDis
       setDuration(Math.round((new Date(appointment.end_at).getTime() - start.getTime()) / 60000));
       setNotes(appointment.notes);
     } else {
-      setWorkshopId(null);
       setCustomer(null);
       setVehicleId(null);
       setMechanicId(null);
@@ -82,14 +76,8 @@ export function AppointmentFormDialog({ visible, appointment, defaultDate, onDis
     }
   }, [visible, appointment, defaultDate]);
 
-  // Uma oficina única é escolhida automaticamente.
-  useEffect(() => {
-    if (visible && !workshopId && activeWorkshops.length === 1) setWorkshopId(activeWorkshops[0].id);
-  }, [visible, workshopId, activeWorkshops]);
-
   const submit = async (confirm: boolean) => {
     const next: Record<string, string> = {};
-    if (!workshopId) next.workshop = 'Seleccione a oficina.';
     if (!customer) next.customer = 'Seleccione o cliente.';
     if (!vehicleId) next.vehicle = 'Seleccione o veículo.';
     if (!service.trim()) next.service = 'Indique o serviço.';
@@ -103,7 +91,6 @@ export function AppointmentFormDialog({ visible, appointment, defaultDate, onDis
       await save.mutateAsync({
         id: appointment?.id,
         input: {
-          workshop: workshopId!,
           customer: customer!.id,
           vehicle: vehicleId!,
           assigned_mechanic: mechanicId,
@@ -137,29 +124,6 @@ export function AppointmentFormDialog({ visible, appointment, defaultDate, onDis
         <Dialog.Title>{appointment ? 'Editar agendamento' : 'Novo agendamento'}</Dialog.Title>
         <Dialog.ScrollArea style={styles.scrollArea}>
           <ScrollView contentContainerStyle={styles.form} keyboardShouldPersistTaps="handled">
-            {activeWorkshops.length > 1 ? (
-              <>
-                <Text variant="labelLarge">Oficina</Text>
-                <View style={styles.chips}>
-                  {activeWorkshops.map((w) => (
-                    <Chip
-                      key={w.id}
-                      icon="garage"
-                      selected={workshopId === w.id}
-                      showSelectedOverlay
-                      onPress={() => {
-                        setWorkshopId(w.id);
-                        setMechanicId(null);
-                      }}
-                    >
-                      {w.name}
-                    </Chip>
-                  ))}
-                </View>
-                {errorText('workshop')}
-              </>
-            ) : null}
-
             <CustomerPicker
               label="Cliente"
               value={customer}
@@ -211,22 +175,18 @@ export function AppointmentFormDialog({ visible, appointment, defaultDate, onDis
             {errorText('start_at')}
             {errorText('end_at')}
 
-            {workshopId ? (
-              <>
-                <Text variant="labelLarge">Responsável</Text>
-                <View style={styles.chips}>
-                  <Chip selected={mechanicId === null} showSelectedOverlay onPress={() => setMechanicId(null)}>
-                    Por atribuir
-                  </Chip>
-                  {(mechanics.data?.results ?? []).map((m) => (
-                    <Chip key={m.id} icon="account-wrench" selected={mechanicId === m.id} showSelectedOverlay onPress={() => setMechanicId(m.id)}>
-                      {m.full_name}
-                    </Chip>
-                  ))}
-                </View>
-                {errorText('assigned_mechanic')}
-              </>
-            ) : null}
+            <Text variant="labelLarge">Responsável</Text>
+            <View style={styles.chips}>
+              <Chip selected={mechanicId === null} showSelectedOverlay onPress={() => setMechanicId(null)}>
+                Por atribuir
+              </Chip>
+              {(mechanics.data?.results ?? []).map((m) => (
+                <Chip key={m.id} icon="account-wrench" selected={mechanicId === m.id} showSelectedOverlay onPress={() => setMechanicId(m.id)}>
+                  {m.full_name}
+                </Chip>
+              ))}
+            </View>
+            {errorText('assigned_mechanic')}
 
             <TextInput mode="outlined" label="Observações" value={notes} onChangeText={setNotes} multiline numberOfLines={2} />
           </ScrollView>

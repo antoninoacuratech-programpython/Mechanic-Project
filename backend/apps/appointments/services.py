@@ -6,19 +6,16 @@ from django.db import transaction
 from django.utils import timezone
 from rest_framework import serializers
 
-from apps.accounts.models import Membership
 from apps.core.audit import audit
 from apps.core.exceptions import DomainError
 from apps.customers.services import ensure_customer_active
 from apps.mechanics import selectors as mechanic_selectors
-from apps.workshops.selectors import accessible_workshop_ids
 
 from . import selectors
 from .models import EDITABLE_STATUSES, TRANSITIONS, Appointment, AppointmentStatus
 
 MAX_DURATION = timedelta(hours=24)
 _FIELDS = (
-    "workshop",
     "customer",
     "vehicle",
     "service",
@@ -33,14 +30,8 @@ def _field_error(field: str, message: str) -> serializers.ValidationError:
     return serializers.ValidationError({field: [message]})
 
 
-def _validate(membership: Membership, values: dict) -> None:
-    """Coerência entre oficina, cliente, veículo, responsável e horário."""
-    workshop = values["workshop"]
-    if workshop.id not in accessible_workshop_ids(tenant=membership.tenant, membership=membership):
-        raise _field_error("workshop", "Registo não encontrado.")
-    if not workshop.is_active:
-        raise DomainError("A oficina está desactivada.", code="WORKSHOP_INACTIVE")
-
+def _validate(values: dict) -> None:
+    """Coerência entre cliente, veículo, responsável e horário."""
     customer, vehicle = values["customer"], values["vehicle"]
     ensure_customer_active(customer)
     if vehicle.customer_id != customer.id:
@@ -49,11 +40,8 @@ def _validate(membership: Membership, values: dict) -> None:
         raise DomainError("O veículo está desactivado.", code="VEHICLE_INACTIVE")
 
     mechanic = values.get("assigned_mechanic")
-    if mechanic is not None:
-        if mechanic.workshop_id != workshop.id:
-            raise _field_error("assigned_mechanic", "O responsável não trabalha nesta oficina.")
-        if not mechanic.is_active:
-            raise DomainError("O mecânico está desactivado.", code="MECHANIC_INACTIVE")
+    if mechanic is not None and not mechanic.is_active:
+        raise DomainError("O mecânico está desactivado.", code="MECHANIC_INACTIVE")
 
     start, end = values["start_at"], values["end_at"]
     if end <= start:
@@ -98,15 +86,13 @@ def _ensure_no_conflicts(values: dict, confirm: bool, exclude_id=None) -> None:
 
 
 @transaction.atomic
-def create_appointment(
-    *, membership: Membership, actor=None, confirm_conflicts=False, request=None, **data
-) -> Appointment:
+def create_appointment(*, actor=None, confirm_conflicts=False, request=None, **data) -> Appointment:
     values = {key: value for key, value in data.items() if key in _FIELDS}
     values["service"] = values["service"].strip()
-    _validate(membership, values)
+    _validate(values)
     _ensure_no_conflicts(values, confirm_conflicts)
-    appointment = Appointment.objects.create(tenant=membership.tenant, created_by=actor, **values)
-    audit("appointment.created", request=request, tenant=membership.tenant, entity=appointment)
+    appointment = Appointment.objects.create(created_by=actor, **values)
+    audit("appointment.created", request=request, entity=appointment)
     return appointment
 
 
@@ -114,7 +100,6 @@ def create_appointment(
 def update_appointment(
     *,
     appointment: Appointment,
-    membership: Membership,
     confirm_conflicts=False,
     request=None,
     **data,
@@ -127,7 +112,7 @@ def update_appointment(
     if "service" in changes:
         changes["service"] = changes["service"].strip()
     values = {key: getattr(appointment, key) for key in _FIELDS} | changes
-    _validate(membership, values)
+    _validate(values)
     # Só volta a avisar se mudou algo que afecta a agenda do responsável.
     if {"assigned_mechanic", "start_at", "end_at"} & changes.keys():
         _ensure_no_conflicts(values, confirm_conflicts, exclude_id=appointment.id)
@@ -139,7 +124,6 @@ def update_appointment(
         audit(
             "appointment.changed",
             request=request,
-            tenant=appointment.tenant,
             entity=appointment,
             changes={"fields": changed},
         )
@@ -170,7 +154,6 @@ def transition(*, appointment: Appointment, to: str, reason: str = "", request=N
     audit(
         "appointment.status_changed",
         request=request,
-        tenant=appointment.tenant,
         entity=appointment,
         changes={"from": current, "to": to, **({"reason": reason} if reason else {})},
     )

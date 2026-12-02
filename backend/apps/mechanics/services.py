@@ -5,13 +5,10 @@ import itertools
 from django.db import IntegrityError, transaction
 from rest_framework import serializers, status
 
-from apps.accounts.models import Membership
+from apps.accounts.models import Role
 from apps.core.audit import audit
 from apps.core.exceptions import DomainError
 from apps.core.phone import InvalidPhone, normalize_phone
-from apps.tenants.models import Tenant
-from apps.workshops.models import Workshop
-from apps.workshops.selectors import accessible_workshop_ids
 
 from . import selectors
 from .models import (
@@ -23,20 +20,17 @@ from .models import (
     WorkSchedule,
 )
 
-_FIELDS = ("workshop", "user", "full_name", "phone", "employee_code", "hourly_cost", "notes")
+_FIELDS = ("user", "full_name", "phone", "employee_code", "hourly_cost", "notes")
 
 
 # --- Especialidades -----------------------------------------------------------------
 
 
-def ensure_default_specialties(tenant: Tenant) -> None:
+def ensure_default_specialties() -> None:
     """Idempotente: cria as especialidades habituais que ainda não existam."""
-    existing = {
-        name.lower()
-        for name in Specialty.objects.filter(tenant=tenant).values_list("name", flat=True)
-    }
+    existing = {name.lower() for name in Specialty.objects.values_list("name", flat=True)}
     Specialty.objects.bulk_create(
-        [Specialty(tenant=tenant, name=n) for n in DEFAULT_SPECIALTIES if n.lower() not in existing]
+        [Specialty(name=n) for n in DEFAULT_SPECIALTIES if n.lower() not in existing]
     )
 
 
@@ -44,61 +38,52 @@ def _specialty_exists() -> DomainError:
     return DomainError("Já existe uma especialidade com este nome.", code="SPECIALTY_EXISTS")
 
 
-def _ensure_specialty_name_free(tenant: Tenant, name: str, exclude_id=None) -> None:
-    queryset = Specialty.objects.filter(tenant=tenant, name__iexact=name)
+def _ensure_specialty_name_free(name: str, exclude_id=None) -> None:
+    queryset = Specialty.objects.filter(name__iexact=name)
     if exclude_id:
         queryset = queryset.exclude(id=exclude_id)
     if queryset.exists():
         raise _specialty_exists()
 
 
-def create_specialty(*, tenant: Tenant, name: str, request=None) -> Specialty:
+def create_specialty(*, name: str, request=None) -> Specialty:
     name = name.strip()
-    _ensure_specialty_name_free(tenant, name)
+    _ensure_specialty_name_free(name)
     try:
         with transaction.atomic():
-            specialty = Specialty.objects.create(tenant=tenant, name=name)
+            specialty = Specialty.objects.create(name=name)
     except IntegrityError as exc:
         raise _specialty_exists() from exc
-    audit("specialty.created", request=request, tenant=tenant, entity=specialty)
+    audit("specialty.created", request=request, entity=specialty)
     return specialty
 
 
 def update_specialty(*, specialty: Specialty, request=None, **data) -> Specialty:
     if "name" in data:
         data["name"] = data["name"].strip()
-        _ensure_specialty_name_free(specialty.tenant, data["name"], exclude_id=specialty.id)
+        _ensure_specialty_name_free(data["name"], exclude_id=specialty.id)
     for key in ("name", "is_active"):
         if key in data:
             setattr(specialty, key, data[key])
     specialty.save()
-    audit("specialty.changed", request=request, tenant=specialty.tenant, entity=specialty)
+    audit("specialty.changed", request=request, entity=specialty)
     return specialty
 
 
 # --- Mecânicos ----------------------------------------------------------------------
 
 
-def _ensure_workshop_allowed(membership: Membership, workshop: Workshop) -> None:
-    """A oficina tem de estar activa e ao alcance de quem regista (RF-WSH-04)."""
-    allowed = accessible_workshop_ids(tenant=membership.tenant, membership=membership)
-    if workshop.id not in allowed:
-        raise serializers.ValidationError({"workshop": ["Registo não encontrado."]})
-    if not workshop.is_active:
-        raise DomainError("A oficina está desactivada.", code="WORKSHOP_INACTIVE")
-
-
-def _ensure_user_linkable(tenant: Tenant, user) -> None:
-    """Só Mecânicos e Chefes de oficina activos, sem outro perfil de mecânico."""
+def _ensure_user_linkable(user) -> None:
+    """Só utilizadores activos com perfil Mecânico, sem outra ficha de mecânico."""
     if user is None:
         return
-    if Mechanic.objects.filter(tenant=tenant, user=user).exists():
+    if Mechanic.objects.filter(user=user).exists():
         raise DomainError(
             "Este utilizador já tem um perfil de mecânico.", code="MECHANIC_USER_LINKED"
         )
-    if not selectors.linkable_memberships(tenant).filter(user=user).exists():
+    if not user.is_active or user.role != Role.MECHANIC:
         raise serializers.ValidationError(
-            {"user": ["O utilizador tem de ser Mecânico ou Chefe de oficina activo na empresa."]}
+            {"user": ["O utilizador tem de ter o perfil Mecânico e estar activo."]}
         )
 
 
@@ -116,10 +101,10 @@ def _clean(data: dict) -> dict:
     return clean
 
 
-def _ensure_code_free(tenant: Tenant, code: str, exclude_id=None) -> None:
+def _ensure_code_free(code: str, exclude_id=None) -> None:
     if not code:
         return
-    queryset = Mechanic.objects.filter(tenant=tenant, employee_code=code)
+    queryset = Mechanic.objects.filter(employee_code=code)
     if exclude_id:
         queryset = queryset.exclude(id=exclude_id)
     if queryset.exists():
@@ -150,7 +135,6 @@ def _set_skills(mechanic: Mechanic, skills: list[dict]) -> None:
     MechanicSpecialty.objects.bulk_create(
         [
             MechanicSpecialty(
-                tenant=mechanic.tenant,
                 mechanic=mechanic,
                 specialty=item["specialty"],
                 level=item["level"],
@@ -161,17 +145,13 @@ def _set_skills(mechanic: Mechanic, skills: list[dict]) -> None:
 
 
 @transaction.atomic
-def create_mechanic(
-    *, membership: Membership, specialties: list[dict] | None = None, request=None, **data
-) -> Mechanic:
-    tenant = membership.tenant
+def create_mechanic(*, specialties: list[dict] | None = None, request=None, **data) -> Mechanic:
     clean = _clean(data)
-    _ensure_workshop_allowed(membership, clean["workshop"])
-    _ensure_user_linkable(tenant, clean.get("user"))
-    _ensure_code_free(tenant, clean.get("employee_code", ""))
-    mechanic = _save(Mechanic(tenant=tenant, **clean))
+    _ensure_user_linkable(clean.get("user"))
+    _ensure_code_free(clean.get("employee_code", ""))
+    mechanic = _save(Mechanic(**clean))
     _set_skills(mechanic, specialties or [])
-    audit("mechanic.created", request=request, tenant=tenant, entity=mechanic)
+    audit("mechanic.created", request=request, entity=mechanic)
     return mechanic
 
 
@@ -179,18 +159,15 @@ def create_mechanic(
 def update_mechanic(
     *,
     mechanic: Mechanic,
-    membership: Membership,
     specialties: list[dict] | None = None,
     request=None,
     **data,
 ) -> Mechanic:
     clean = _clean(data)
-    if "workshop" in clean and clean["workshop"].id != mechanic.workshop_id:
-        _ensure_workshop_allowed(membership, clean["workshop"])
     if "user" in clean and clean["user"] != mechanic.user:
-        _ensure_user_linkable(mechanic.tenant, clean["user"])
+        _ensure_user_linkable(clean["user"])
     if "employee_code" in clean:
-        _ensure_code_free(mechanic.tenant, clean["employee_code"], exclude_id=mechanic.id)
+        _ensure_code_free(clean["employee_code"], exclude_id=mechanic.id)
     changed = sorted(k for k, v in clean.items() if getattr(mechanic, k) != v)
     for key, value in clean.items():
         setattr(mechanic, key, value)
@@ -202,7 +179,6 @@ def update_mechanic(
         audit(
             "mechanic.changed",
             request=request,
-            tenant=mechanic.tenant,
             entity=mechanic,
             changes={"fields": changed},
         )
@@ -216,7 +192,6 @@ def set_mechanic_active(*, mechanic: Mechanic, active: bool, request=None) -> Me
     audit(
         "mechanic.activated" if active else "mechanic.deactivated",
         request=request,
-        tenant=mechanic.tenant,
         entity=mechanic,
     )
     return mechanic
@@ -250,12 +225,11 @@ def set_schedule(*, mechanic: Mechanic, slots: list[dict], request=None) -> list
             )
     WorkSchedule.objects.filter(mechanic=mechanic).delete()
     created = WorkSchedule.objects.bulk_create(
-        [WorkSchedule(tenant=mechanic.tenant, mechanic=mechanic, **slot) for slot in ordered]
+        [WorkSchedule(mechanic=mechanic, **slot) for slot in ordered]
     )
     audit(
         "mechanic.schedule_changed",
         request=request,
-        tenant=mechanic.tenant,
         entity=mechanic,
         changes={"slots": len(created)},
     )
@@ -275,17 +249,16 @@ def add_absence(
     if selectors.overlapping_absences(mechanic, start_at, end_at).exists():
         raise DomainError("Já existe uma ausência registada neste período.", code="ABSENCE_OVERLAP")
     absence = Absence.objects.create(
-        tenant=mechanic.tenant,
         mechanic=mechanic,
         start_at=start_at,
         end_at=end_at,
         reason=reason.strip(),
         created_by=actor,
     )
-    audit("mechanic.absence_added", request=request, tenant=mechanic.tenant, entity=absence)
+    audit("mechanic.absence_added", request=request, entity=absence)
     return absence
 
 
 def remove_absence(*, absence: Absence, request=None) -> None:
-    audit("mechanic.absence_removed", request=request, tenant=absence.tenant, entity=absence)
+    audit("mechanic.absence_removed", request=request, entity=absence)
     absence.delete()

@@ -12,10 +12,10 @@ class _ApiOnly(admin.ModelAdmin):
 
 @admin.register(ServiceOrder)
 class ServiceOrderAdmin(_ApiOnly):
-    list_display = ["number", "vehicle", "customer", "workshop", "status", "total"]
+    list_display = ["number", "vehicle", "customer", "status", "total"]
     list_filter = ["status"]
     search_fields = ["number", "vehicle__plate", "customer__name"]
-    list_select_related = ["vehicle", "customer", "workshop"]
+    list_select_related = ["vehicle", "customer"]
 
 
 @admin.register(Quote)
@@ -28,5 +28,5 @@ class QuoteAdmin(_ApiOnly):
 
 @admin.register(ServiceCatalogItem)
 class CatalogItemAdmin(_ApiOnly):
-    list_display = ["name", "code", "tenant", "default_price", "is_active"]
+    list_display = ["name", "code", "default_price", "is_active"]
     search_fields = ["name", "code"]

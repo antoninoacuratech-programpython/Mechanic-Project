@@ -17,11 +17,14 @@ DEBUG = False
 # permissão para criar bases de dados.
 _test_database_url = env("TEST_DATABASE_URL", default="")
 if _test_database_url:
+    _config = environ.Env.db_url_config(_test_database_url)
     DATABASES = {
         "default": {
-            **environ.Env.db_url_config(_test_database_url),
+            **_config,
             "CONN_MAX_AGE": 0,
-            "OPTIONS": {"connect_timeout": 5},
+            # `connect_timeout` só existe no PostgreSQL. SQLite serve apenas para uma
+            # verificação rápida local; a referência continua a ser o PostgreSQL.
+            "OPTIONS": {"connect_timeout": 5} if "postgresql" in _config["ENGINE"] else {},
         }
     }
 

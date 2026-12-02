@@ -1,14 +1,14 @@
 from django.conf import settings
 from django.db import models
 
-from apps.tenants.models import TenantOwnedModel
+from apps.core.models import BaseModel
 
 
-class StoredFile(TenantOwnedModel):
+class StoredFile(BaseModel):
     """Metadados de um ficheiro guardado (ADR-0010).
 
-    O conteúdo fica em `tenants/<tenant>/<módulo>/<uuid>.<ext>`, fora da raiz web;
-    só é servido por views que verificam empresa e permissão do objecto-pai (T7).
+    O conteúdo fica em `<módulo>/<aaaa>/<mm>/<uuid>.<ext>`, fora da raiz web;
+    só é servido por views que verificam a permissão do objecto-pai (T7).
     """
 
     module = models.CharField("módulo", max_length=40)
@@ -23,7 +23,7 @@ class StoredFile(TenantOwnedModel):
     class Meta:
         verbose_name = "ficheiro"
         verbose_name_plural = "ficheiros"
-        indexes = [models.Index(fields=["tenant", "module"])]
+        indexes = [models.Index(fields=["module"])]
 
     def __str__(self) -> str:
         return self.original_name or self.path

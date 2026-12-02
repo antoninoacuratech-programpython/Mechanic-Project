@@ -4,7 +4,7 @@ from .models import Absence, Mechanic, MechanicSpecialty, Specialty, WorkSchedul
 
 
 class _ReadOnlyCreate(admin.ModelAdmin):
-    """Registos de empresa criam-se pela API (services com validação e auditoria)."""
+    """Os registos criam-se pela API (services com validação e auditoria)."""
 
     def has_add_permission(self, request):
         return False
@@ -24,16 +24,16 @@ class ScheduleInline(admin.TabularInline):
 
 @admin.register(Mechanic)
 class MechanicAdmin(_ReadOnlyCreate):
-    list_display = ["full_name", "workshop", "tenant", "employee_code", "is_active"]
+    list_display = ["full_name", "user", "employee_code", "is_active"]
     list_filter = ["is_active"]
     search_fields = ["full_name", "employee_code", "phone"]
-    list_select_related = ["workshop", "tenant"]
+    list_select_related = ["user"]
     inlines = [SkillInline, ScheduleInline]
 
 
 @admin.register(Specialty)
 class SpecialtyAdmin(_ReadOnlyCreate):
-    list_display = ["name", "tenant", "is_active"]
+    list_display = ["name", "is_active"]
     list_filter = ["is_active"]
     search_fields = ["name"]
 

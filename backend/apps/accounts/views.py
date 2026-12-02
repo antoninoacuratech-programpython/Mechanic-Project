@@ -4,7 +4,7 @@ Views finas: validam a entrada, delegam nos services e formatam a resposta.
 """
 
 from django.conf import settings
-from drf_spectacular.utils import OpenApiParameter, OpenApiResponse, extend_schema
+from drf_spectacular.utils import OpenApiResponse, extend_schema
 from rest_framework import status
 from rest_framework.permissions import AllowAny, IsAuthenticated
 from rest_framework.request import Request
@@ -15,22 +15,19 @@ from rest_framework_simplejwt.utils import datetime_from_epoch
 
 from apps.core.exceptions import DomainError
 
-from . import selectors, services
-from .models import Membership, User
+from . import services
+from .models import User
 from .permissions_registry import permissions_for_role
 from .serializers import (
-    AcceptInvitationSerializer,
     ChangePasswordSerializer,
     ForgotPasswordSerializer,
-    InvitationPreviewSerializer,
     LoginSerializer,
     RefreshSerializer,
     ResetPasswordSerializer,
-    SelectTenantSerializer,
     SessionSerializer,
     TokenResponseSerializer,
 )
-from .tokens import CLAIM_CLIENT, ClientType
+from .tokens import ClientType
 
 TAG = "Autenticação"
 
@@ -40,14 +37,13 @@ TAG = "Autenticação"
 CSRF_HEADER = "X-Requested-With"
 
 
-def _session_payload(user: User, membership: Membership | None) -> dict:
+def _session_payload(user: User) -> dict:
     return SessionSerializer(
         {
             "user": user,
-            "active_membership": membership,
-            "memberships": list(selectors.memberships_for_user(user)),
-            "requires_tenant_selection": membership is None and not user.is_platform_admin,
-            "permissions": permissions_for_role(membership.role) if membership else [],
+            "role": user.role,
+            "role_label": user.get_role_display(),
+            "permissions": permissions_for_role(user.role),
         }
     ).data
 
@@ -57,7 +53,7 @@ def _token_response(result: services.SessionResult, status_code: int = 200) -> R
     body = {
         "access": str(tokens.access),
         "access_expires_at": datetime_from_epoch(tokens.access["exp"]),
-        "session": _session_payload(result.user, result.membership),
+        "session": _session_payload(result.user),
     }
     if tokens.client == ClientType.MOBILE:
         body["refresh"] = str(tokens.refresh)
@@ -123,20 +119,20 @@ _TOKEN_RESPONSES = {
 
 
 class LoginView(PublicAuthEndpoint):
+    throttle_scope = "login"
+    throttle_classes = [ScopedRateThrottle]
+
     @extend_schema(
         tags=[TAG],
         summary="Iniciar sessão",
         description=(
-            "Público. Com uma única empresa disponível, a sessão fica associada a ela; "
-            "com várias, `session.requires_tenant_selection` é verdadeiro e o cliente deve "
-            "chamar `select-tenant`. Erros: 401 INVALID_CREDENTIALS (credenciais erradas ou "
-            "conta inactiva — mensagem idêntica), 403 NO_MEMBERSHIP, 403 TENANT_SUSPENDED."
+            "Público. Erros: 401 INVALID_CREDENTIALS (credenciais erradas ou conta "
+            "inactiva — mensagem idêntica)."
         ),
         request=LoginSerializer,
         responses={
             **_TOKEN_RESPONSES,
             401: OpenApiResponse(description="INVALID_CREDENTIALS"),
-            403: OpenApiResponse(description="NO_MEMBERSHIP | TENANT_SUSPENDED"),
         },
     )
     def post(self, request: Request) -> Response:
@@ -147,6 +143,9 @@ class LoginView(PublicAuthEndpoint):
 
 
 class RefreshView(PublicAuthEndpoint):
+    throttle_scope = "refresh"
+    throttle_classes = [ScopedRateThrottle]
+
     @extend_schema(
         tags=[TAG],
         summary="Renovar sessão (rotação)",
@@ -158,10 +157,8 @@ class RefreshView(PublicAuthEndpoint):
         request=RefreshSerializer,
         responses={
             **_TOKEN_RESPONSES,
-            401: OpenApiResponse(
-                description="TOKEN_NOT_VALID | SESSION_REVOKED | MEMBERSHIP_REVOKED"
-            ),
-            403: OpenApiResponse(description="CSRF_CHECK_FAILED | TENANT_SUSPENDED"),
+            401: OpenApiResponse(description="TOKEN_NOT_VALID | SESSION_REVOKED"),
+            403: OpenApiResponse(description="CSRF_CHECK_FAILED"),
         },
     )
     def post(self, request: Request) -> Response:
@@ -175,37 +172,6 @@ class RefreshView(PublicAuthEndpoint):
                 status_code=status.HTTP_401_UNAUTHORIZED,
             )
         return _token_response(services.refresh_session(raw_refresh=raw))
-
-
-class SelectTenantView(APIView):
-    permission_classes = [IsAuthenticated]
-
-    @extend_schema(
-        tags=[TAG],
-        summary="Escolher a empresa activa",
-        description=(
-            "Requer autenticação. Só aceita vínculos do próprio utilizador "
-            "(404 MEMBERSHIP_NOT_FOUND caso contrário). Emite tokens novos e, na Web, "
-            "invalida o refresh anterior."
-        ),
-        request=SelectTenantSerializer,
-        responses={
-            **_TOKEN_RESPONSES,
-            403: OpenApiResponse(description="TENANT_SUSPENDED"),
-            404: OpenApiResponse(description="MEMBERSHIP_NOT_FOUND"),
-        },
-    )
-    def post(self, request: Request) -> Response:
-        data = SelectTenantSerializer(data=request.data)
-        data.is_valid(raise_exception=True)
-        client = request.auth.get(CLAIM_CLIENT) or ClientType.WEB
-        result = services.select_tenant(
-            user=request.user,
-            membership_id=data.validated_data["membership_id"],
-            client=client,
-            previous_refresh=request.COOKIES.get(settings.AUTH_REFRESH_COOKIE_NAME),
-        )
-        return _token_response(result)
 
 
 class LogoutView(PublicAuthEndpoint):
@@ -234,16 +200,15 @@ class MeView(APIView):
         tags=[TAG],
         summary="Sessão actual",
         description=(
-            "Requer autenticação. Utilizador, empresa activa, perfil, lista de empresas e "
-            "permissões efectivas (códigos RBAC da empresa activa)."
+            "Requer autenticação. Utilizador, perfil e permissões efectivas (códigos RBAC)."
         ),
         responses={200: SessionSerializer},
     )
     def get(self, request: Request) -> Response:
-        return Response(_session_payload(request.user, request.membership))
+        return Response(_session_payload(request.user))
 
 
-# --- Palavra-passe e aceitação de convites (Tarefa 2.5) --------------------------
+# --- Palavra-passe ------------------------------------------------------------------
 
 
 class ForgotPasswordView(PublicAuthEndpoint):
@@ -309,55 +274,3 @@ class ChangePasswordView(APIView):
         response = Response(status=status.HTTP_204_NO_CONTENT)
         _clear_refresh_cookie(response)
         return response
-
-
-class InvitationPreviewView(PublicAuthEndpoint):
-    throttle_scope = "invitation_accept"
-    throttle_classes = [ScopedRateThrottle]
-
-    @extend_schema(
-        tags=[TAG],
-        summary="Consultar convite",
-        description=(
-            "Público. Mostra a empresa e o perfil antes de aceitar. 400 INVITATION_INVALID."
-        ),
-        parameters=[OpenApiParameter("token", str, required=True)],
-        responses={
-            200: InvitationPreviewSerializer,
-            400: OpenApiResponse(description="INVITATION_INVALID"),
-        },
-    )
-    def get(self, request: Request) -> Response:
-        invitation = services.get_pending_invitation(request.query_params.get("token", ""))
-        return Response(
-            InvitationPreviewSerializer(
-                {
-                    "company": invitation.tenant.trade_name,
-                    "email": invitation.email,
-                    "role": invitation.role,
-                    "role_label": invitation.get_role_display(),
-                    "has_account": User.objects.filter(email=invitation.email).exists(),
-                }
-            ).data
-        )
-
-
-class AcceptInvitationView(PublicAuthEndpoint):
-    throttle_scope = "invitation_accept"
-    throttle_classes = [ScopedRateThrottle]
-
-    @extend_schema(
-        tags=[TAG],
-        summary="Aceitar convite",
-        description=(
-            "Público. Sem conta: cria-a com a palavra-passe indicada. Com conta: exige a "
-            "palavra-passe actual. Devolve a sessão já associada à empresa (como o login). "
-            "Erros: 400 INVITATION_INVALID, 401 INVALID_CREDENTIALS, 403 PLAN_LIMIT_REACHED."
-        ),
-        request=AcceptInvitationSerializer,
-        responses={**_TOKEN_RESPONSES, 401: OpenApiResponse(description="INVALID_CREDENTIALS")},
-    )
-    def post(self, request: Request) -> Response:
-        data = AcceptInvitationSerializer(data=request.data)
-        data.is_valid(raise_exception=True)
-        return _token_response(services.accept_invitation(**data.validated_data, request=request))

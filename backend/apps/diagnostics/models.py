@@ -1,13 +1,12 @@
 from django.conf import settings
 from django.db import models
+
 from apps.appointments.models import Appointment
+from apps.core.models import BaseModel
 from apps.customers.models import Customer
 from apps.files.models import StoredFile
 from apps.mechanics.models import Mechanic
-from apps.tenants.models import TenantOwnedModel
 from apps.vehicles.models import Vehicle
-from apps.workshops.models import Workshop
-
 
 DEFAULT_TEMPLATE_NAME = "Inspecção geral"
 DEFAULT_TEMPLATE_ITEMS = (
@@ -29,7 +28,7 @@ DEFAULT_TEMPLATE_ITEMS = (
 )
 
 
-class InspectionTemplate(TenantOwnedModel):
+class InspectionTemplate(BaseModel):
     name = models.CharField("nome", max_length=120)
     is_active = models.BooleanField("activo", default=True)
 
@@ -42,7 +41,7 @@ class InspectionTemplate(TenantOwnedModel):
         return self.name
 
 
-class InspectionItem(TenantOwnedModel):
+class InspectionItem(BaseModel):
     template = models.ForeignKey(InspectionTemplate, on_delete=models.CASCADE, related_name="items")
     group = models.CharField("grupo", max_length=80)
     label = models.CharField("item", max_length=160)
@@ -59,10 +58,7 @@ class DiagnosticStatus(models.TextChoices):
     CONCLUIDO = "CONCLUIDO", "Concluído"
 
 
-class Diagnostic(TenantOwnedModel):
-    workshop = models.ForeignKey(
-        Workshop, on_delete=models.PROTECT, related_name="diagnostics", verbose_name="oficina"
-    )
+class Diagnostic(BaseModel):
     customer = models.ForeignKey(
         Customer, on_delete=models.PROTECT, related_name="diagnostics", verbose_name="cliente"
     )
@@ -111,7 +107,7 @@ class Diagnostic(TenantOwnedModel):
         verbose_name_plural = "diagnósticos"
         ordering = ["-created_at"]
         indexes = [
-            models.Index(fields=["tenant", "workshop", "-created_at"]),
+            models.Index(fields=["-created_at"]),
             models.Index(fields=["vehicle", "-created_at"]),
         ]
 
@@ -119,7 +115,7 @@ class Diagnostic(TenantOwnedModel):
         return f"{self.vehicle} · {self.created_at:%Y-%m-%d}"
 
 
-class DiagnosticSymptom(TenantOwnedModel):
+class DiagnosticSymptom(BaseModel):
     diagnostic = models.ForeignKey(Diagnostic, on_delete=models.CASCADE, related_name="symptoms")
     description = models.CharField("sintoma", max_length=200)
     position = models.PositiveSmallIntegerField(default=0)
@@ -135,7 +131,7 @@ class Condition(models.TextChoices):
     NA = "NA", "N.A."
 
 
-class InspectionResult(TenantOwnedModel):
+class InspectionResult(BaseModel):
     diagnostic = models.ForeignKey(Diagnostic, on_delete=models.CASCADE, related_name="results")
     item = models.ForeignKey(InspectionItem, on_delete=models.PROTECT, related_name="results")
     condition = models.CharField("estado", max_length=10, choices=Condition.choices)
@@ -156,7 +152,7 @@ class Severity(models.TextChoices):
     CRITICA = "CRITICA", "Crítica"
 
 
-class DiagnosticFinding(TenantOwnedModel):
+class DiagnosticFinding(BaseModel):
     """Problema identificado (RF-DIA-05) ou recomendação futura (RF-DIA-06)."""
 
     diagnostic = models.ForeignKey(Diagnostic, on_delete=models.CASCADE, related_name="findings")
@@ -169,7 +165,7 @@ class DiagnosticFinding(TenantOwnedModel):
         ordering = ["position"]
 
 
-class DiagnosticPhoto(TenantOwnedModel):
+class DiagnosticPhoto(BaseModel):
     diagnostic = models.ForeignKey(Diagnostic, on_delete=models.CASCADE, related_name="photos")
     file = models.OneToOneField(
         StoredFile, on_delete=models.PROTECT, related_name="diagnostic_photo"

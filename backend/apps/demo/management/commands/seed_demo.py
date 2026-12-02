@@ -1,36 +1,43 @@
-"""Cria uma empresa de demonstração com dados fictícios (apenas em DEBUG).
+"""Preenche a oficina com dados fictícios de demonstração (apenas em DEBUG).
 
 Uso: python manage.py seed_demo
 
-- Idempotente: se a empresa de demonstração já existir, não altera nada.
-- As contas usam o domínio reservado ``.test`` e uma palavra-passe aleatória,
-  gravada em ``backend/.demo_credentials.json`` (ignorado pelo git). Nunca usar
-  em produção (docs/08_TESTING_STRATEGY.md).
+- Idempotente: se o Administrador de demonstração já existir, não altera nada.
+- Cria um utilizador por perfil (Administrador, Recepcionista, Mecânico) com uma
+  palavra-passe aleatória gravada em ``backend/.demo_credentials.json`` (ignorado
+  pelo git), clientes, veículos, produtos com estoque (alguns abaixo do mínimo),
+  tipos de serviço, um orçamento por decidir e uma OS em curso.
 """
 
 import json
 import secrets
+from decimal import Decimal
 from pathlib import Path
 
 from django.conf import settings
 from django.core.management.base import BaseCommand, CommandError
 from django.db import transaction
 
-from apps.accounts.models import Role
-from apps.accounts.services import add_membership, create_user
+from apps.accounts.models import Role, User
+from apps.accounts.services import create_user
+from apps.core.models import Oficina
 from apps.customers.services import create_customer
-from apps.subscriptions.models import Plan
-from apps.subscriptions.services import onboard_tenant
-from apps.tenants.models import Tenant
+from apps.inventory.services import receive_stock, save_part
+from apps.mechanics.services import create_mechanic
+from apps.service_orders.models import ItemType
+from apps.service_orders.services import (
+    create_order,
+    create_quote,
+    save_catalog_item,
+    save_category,
+)
 from apps.vehicles.services import create_vehicle
-from apps.workshops.services import create_workshop
 
-DEMO_NIF = "5000000001"
 CREDENTIALS_FILE = Path(settings.BASE_DIR) / ".demo_credentials.json"
 USERS = [
-    ("demo-dono@mecanicapro.test", "Dono", "Demo", Role.OWNER),
-    ("demo-rececao@mecanicapro.test", "Rececionista", "Demo", Role.RECEPTIONIST),
-    ("demo-chefe@mecanicapro.test", "Chefe", "Oficina", Role.WORKSHOP_CHIEF),
+    ("demo-admin@mecanicapro.test", "Administrador", "Demo", Role.ADMIN),
+    ("demo-rececao@mecanicapro.test", "Recepcionista", "Demo", Role.RECEPTIONIST),
+    ("demo-mecanico@mecanicapro.test", "Mecânico", "Demo", Role.MECHANIC),
 ]
 CUSTOMERS = [
     {"name": "João Manuel Domingos", "phone": "923 111 222", "nif": "004567890LA041"},
@@ -91,63 +98,135 @@ VEHICLES = [
         120_300,
     ),
 ]
+# (sku, nome, marca, unidade, preço de venda, custo, quantidade, mínimo, localização)
+PARTS = [
+    ("OLEO-5W30", "Óleo de motor 5W30", "Total", "L", "6500", "4200", 40, 20, "A1"),
+    ("FILT-OLEO-HLX", "Filtro de óleo Hilux", "Toyota", "UN", "9800", "6000", 12, 5, "A2"),
+    ("FILT-AR-HLX", "Filtro de ar Hilux", "Toyota", "UN", "14500", "9500", 3, 5, "A2"),
+    ("PAST-TRAV-I10", "Pastilhas de travão i10", "Bosch", "JOGO", "28000", "18500", 2, 4, "B1"),
+    ("VELA-NGK", "Vela de ignição", "NGK", "UN", "4500", "2600", 24, 8, "B2"),
+    ("BAT-70AH", "Bateria 70Ah", "Varta", "UN", "95000", "68000", 4, 2, "C1"),
+    ("LAMP-H4", "Lâmpada H4", "Philips", "UN", "3500", "1900", 1, 6, "B3"),
+]
+# (código, nome, preço, horas)
+SERVICES = [
+    ("MUD-OLEO", "Mudança de óleo e filtro", "15000", "1.0"),
+    ("REV-GERAL", "Revisão geral", "45000", "3.0"),
+    ("TRAV-DIANT", "Substituição de pastilhas (dianteiras)", "20000", "1.5"),
+    ("DIAG-ELET", "Diagnóstico electrónico", "12000", "0.5"),
+    ("ALINH", "Alinhamento e calibragem", "18000", "1.0"),
+]
 
 
 class Command(BaseCommand):
-    help = "Cria a empresa de demonstração (apenas desenvolvimento)."
+    help = "Preenche a oficina com dados de demonstração (apenas desenvolvimento)."
 
     def handle(self, *args, **options):
         if not settings.DEBUG:
             raise CommandError("seed_demo só pode correr com DEBUG=True (desenvolvimento).")
-        if Tenant.objects.filter(nif=DEMO_NIF).exists():
-            self.stdout.write("A empresa de demonstração já existe; nada a fazer.")
+        if User.objects.filter(email=USERS[0][0]).exists():
+            self.stdout.write("Os dados de demonstração já existem; nada a fazer.")
             if CREDENTIALS_FILE.exists():
                 self.stdout.write(f"Credenciais em {CREDENTIALS_FILE}")
             return
         password = secrets.token_urlsafe(12)
         with transaction.atomic():
-            plan, _ = Plan.objects.get_or_create(
-                code="demo",
-                defaults={"name": "Demonstração", "monthly_price": 0, "trial_days": 30},
-            )
-            tenant = onboard_tenant(
-                plan=plan,
-                legal_name="Auto Demo, Lda",
-                trade_name="Auto Demo",
-                nif=DEMO_NIF,
-                email="geral@autodemo.test",
-            ).tenant
-            create_workshop(
-                tenant=tenant,
-                name="Auto Demo — Talatona",
-                code="TAL",
-                province="Luanda",
-                municipality="Talatona",
-            )
-            owner = None
-            for email, first, last, role in USERS:
-                user = create_user(email=email, password=password, first_name=first, last_name=last)
-                add_membership(tenant=tenant, user=user, role=role)
-                owner = owner or user
-            customers = [
-                create_customer(tenant=tenant, actor=owner, confirm_duplicate=True, **data)
-                for data in CUSTOMERS
-            ]
-            for index, data, mileage in VEHICLES:
-                create_vehicle(
-                    tenant=tenant,
-                    customer=customers[index],
-                    actor=owner,
-                    current_mileage=mileage,
-                    **data,
-                )
+            self._seed(password)
         CREDENTIALS_FILE.write_text(
             json.dumps({"password": password, "users": [u[0] for u in USERS]}, indent=2),
             encoding="utf-8",
         )
         self.stdout.write(
             self.style.SUCCESS(
-                f"Empresa de demonstração criada. Credenciais em {CREDENTIALS_FILE} "
+                f"Dados de demonstração criados. Credenciais em {CREDENTIALS_FILE} "
                 "(não versionado)."
             )
+        )
+
+    def _seed(self, password: str) -> None:
+        oficina = Oficina.get()
+        oficina.name = "Auto Demo"
+        oficina.legal_name = "Auto Demo, Lda"
+        oficina.nif = "5000000001"
+        oficina.email = "geral@autodemo.test"
+        oficina.phone = "923 000 000"
+        oficina.city = "Luanda"
+        oficina.province = "Luanda"
+        oficina.default_vat_rate = Decimal("14")
+        oficina.save()
+
+        users = {}
+        for email, first, last, role in USERS:
+            users[role] = create_user(
+                email=email, password=password, role=role, first_name=first, last_name=last
+            )
+        admin = users[Role.ADMIN]
+        mechanic = create_mechanic(
+            user=users[Role.MECHANIC],
+            full_name="Mecânico Demo",
+            phone="925 000 111",
+            hourly_cost=Decimal("3500"),
+        )
+        create_mechanic(full_name="Paulo Sebastião", phone="925 222 333")
+
+        customers = [
+            create_customer(actor=admin, confirm_duplicate=True, **data) for data in CUSTOMERS
+        ]
+        vehicles = [
+            create_vehicle(customer=customers[index], actor=admin, current_mileage=mileage, **data)
+            for index, data, mileage in VEHICLES
+        ]
+
+        parts = {}
+        for sku, name, brand, unit, price, cost, qty, minimum, location in PARTS:
+            part = save_part(
+                sku=sku,
+                name=name,
+                brand=brand,
+                unit=unit,
+                sale_price=Decimal(price),
+                min_stock=Decimal(minimum),
+                location=location,
+            )
+            receive_stock(
+                part=part,
+                quantity=Decimal(qty),
+                unit_cost=Decimal(cost),
+                reason="Estoque inicial",
+                actor=admin,
+            )
+            parts[sku] = part
+
+        category = save_category(name="Manutenção")
+        services = {
+            code: save_catalog_item(
+                category=category,
+                code=code,
+                name=name,
+                default_price=Decimal(price),
+                estimated_hours=Decimal(hours),
+            )
+            for code, name, price, hours in SERVICES
+        }
+
+        create_quote(
+            actor=users[Role.RECEPTIONIST],
+            customer=customers[1],
+            vehicle=vehicles[1],
+            notes="Ruído ao travar. Substituir pastilhas dianteiras.",
+            items=[
+                {"item_type": ItemType.LABOUR, "service_item": services["TRAV-DIANT"]},
+                {
+                    "item_type": ItemType.PART,
+                    "part": parts["PAST-TRAV-I10"],
+                    "quantity": Decimal(1),
+                },
+            ],
+        )
+        create_order(
+            actor=users[Role.RECEPTIONIST],
+            customer=customers[0],
+            vehicle=vehicles[0],
+            mileage_in=85_400,
+            responsible=mechanic,
         )

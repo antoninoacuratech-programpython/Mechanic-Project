@@ -6,7 +6,6 @@ import { endpoints } from './endpoints';
 export interface AppointmentListParams {
   start_from?: string;
   start_to?: string;
-  workshop?: string;
   mechanic?: string;
   status?: string;
 }

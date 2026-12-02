@@ -9,7 +9,6 @@ from django.urls import reverse
 from apps.accounts import services
 from apps.accounts.models import Role
 from apps.core.models import AuditLog
-from apps.tenants.tests.factories import TenantFactory
 
 from .factories import UserFactory
 
@@ -27,10 +26,7 @@ CHANGE = reverse("accounts:auth-password-change")
 
 @pytest.fixture
 def staff():
-    tenant = TenantFactory()
-    user = UserFactory(email="ana@oficina.ao")
-    services.add_membership(tenant=tenant, user=user, role=Role.RECEPTIONIST)
-    return user
+    return UserFactory(email="ana@oficina.ao", role=Role.RECEPTIONIST)
 
 
 def login(client, password=PASSWORD, email="ana@oficina.ao", kind="mobile"):
@@ -79,7 +75,8 @@ def test_login_success_and_failure_are_audited(api_client, staff):
     assert failed.changes == {"email": "ana@oficina.ao"}
     assert failed.ip_address == "127.0.0.1"
     assert success.actor_email == "ana@oficina.ao"
-    assert success.tenant_id is not None
+    assert success.actor_id == staff.id
+    assert success.changes == {"client": "mobile"}
     assert success.request_id
 
 
@@ -205,3 +202,41 @@ def test_change_password_ends_all_sessions(api_client, staff):
     assert response.status_code == 204
     assert after.status_code == 401
     assert after.json()["error"]["code"] == "SESSION_REVOKED"
+
+
+def test_change_password_rejects_weak_password(api_client, staff):
+    api_client.credentials(HTTP_AUTHORIZATION=f"Bearer {login(api_client).json()['access']}")
+
+    response = api_client.post(
+        CHANGE, {"current_password": PASSWORD, "new_password": "1234567890"}, format="json"
+    )
+
+    assert response.status_code == 400
+    assert "new_password" in response.json()["error"]["fields"]
+    staff.refresh_from_db()
+    assert staff.token_version == 0
+
+
+def test_change_password_is_audited_and_new_password_works(api_client, staff):
+    api_client.credentials(HTTP_AUTHORIZATION=f"Bearer {login(api_client).json()['access']}")
+    api_client.post(
+        CHANGE, {"current_password": PASSWORD, "new_password": NEW_PASSWORD}, format="json"
+    )
+    api_client.credentials()
+
+    entry = AuditLog.objects.get(action="auth.password_changed")
+    assert entry.actor_id == staff.id
+    assert login(api_client, NEW_PASSWORD).status_code == 200
+
+
+def test_forgot_password_ignores_inactive_account(
+    api_client, staff, django_capture_on_commit_callbacks
+):
+    staff.is_active = False
+    staff.save()
+
+    with django_capture_on_commit_callbacks(execute=True):
+        response = api_client.post(FORGOT, {"email": "ana@oficina.ao"}, format="json")
+
+    assert response.status_code == 204
+    assert mail.outbox == []

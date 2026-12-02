@@ -1,10 +1,14 @@
 from django.db import models
-from apps.tenants.models import TenantOwnedModel
+
+from apps.core.models import BaseModel
+
+
 class CustomerType(models.TextChoices):
     INDIVIDUAL = "INDIVIDUAL", "Particular"
     COMPANY = "COMPANY", "Empresa"
 
-class Customer(TenantOwnedModel):
+
+class Customer(BaseModel):
     customer_type = models.CharField(
         "tipo", max_length=12, choices=CustomerType.choices, default=CustomerType.INDIVIDUAL
     )
@@ -30,25 +34,25 @@ class Customer(TenantOwnedModel):
         verbose_name_plural = "clientes"
         ordering = ["name"]
         constraints = [
-            # NIF único por empresa quando preenchido (particulares podem não o indicar).
+            # NIF único quando preenchido (particulares podem não o indicar).
             models.UniqueConstraint(
-                fields=["tenant", "nif"],
+                fields=["nif"],
                 condition=~models.Q(nif=""),
-                name="customers_tenant_nif_unique",
+                name="customers_nif_unique",
             ),
         ]
         indexes = [
-            models.Index(fields=["tenant", "phone"], name="customers_tenant_phone_idx"),
-            models.Index(fields=["tenant", "name"], name="customers_tenant_name_idx"),
+            models.Index(fields=["phone"], name="customers_phone_idx"),
+            models.Index(fields=["name"], name="customers_name_idx"),
+            # Lista por omissão: clientes activos ordenados por nome.
+            models.Index(fields=["is_active", "name"], name="customers_active_name_idx"),
         ]
 
     def __str__(self) -> str:
         return self.name
 
 
-class CustomerContact(TenantOwnedModel):
-
-
+class CustomerContact(BaseModel):
     customer = models.ForeignKey(Customer, on_delete=models.CASCADE, related_name="contacts")
     name = models.CharField("nome", max_length=150)
     role = models.CharField("função", max_length=100, blank=True)

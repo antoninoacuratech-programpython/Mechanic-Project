@@ -1,8 +1,8 @@
 import { zodResolver } from '@hookform/resolvers/zod';
 import { Link, useLocalSearchParams } from 'expo-router';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useForm } from 'react-hook-form';
-import { StyleSheet } from 'react-native';
+import { Platform, StyleSheet } from 'react-native';
 import { Text } from 'react-native-paper';
 
 import { Button } from '@/components/Button';
@@ -17,7 +17,15 @@ import { AuthLayout } from './AuthLayout';
 import { type ResetForm, resetSchema } from './schemas';
 
 export function ResetPasswordScreen() {
-  const { uid = '', token = '' } = useLocalSearchParams<{ uid?: string; token?: string }>();
+  const params = useLocalSearchParams<{ uid?: string; token?: string }>();
+  // Guarda o uid/token da ligação uma vez e retira-os do URL: não ficam no
+  // histórico do browser nem seguem no cabeçalho Referer para outros sites.
+  const [{ uid, token }] = useState(() => ({ uid: params.uid ?? '', token: params.token ?? '' }));
+  useEffect(() => {
+    if (Platform.OS === 'web' && typeof window !== 'undefined' && window.location.search) {
+      window.history.replaceState(window.history.state, '', window.location.pathname);
+    }
+  }, []);
   const [done, setDone] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
   const { control, handleSubmit, setError, formState } = useForm<ResetForm>({

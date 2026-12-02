@@ -4,8 +4,7 @@ from django.db import models
 from django.db.models import F, Q
 from django.db.models.functions import Lower
 
-from apps.tenants.models import TenantOwnedModel
-from apps.workshops.models import Workshop
+from apps.core.models import BaseModel
 
 DEFAULT_SPECIALTIES = (
     "Motor",
@@ -21,7 +20,7 @@ DEFAULT_SPECIALTIES = (
 )
 
 
-class Specialty(TenantOwnedModel):
+class Specialty(BaseModel):
     name = models.CharField("nome", max_length=80)
     is_active = models.BooleanField("activa", default=True)
 
@@ -30,9 +29,7 @@ class Specialty(TenantOwnedModel):
         verbose_name_plural = "especialidades"
         ordering = ["name"]
         constraints = [
-            models.UniqueConstraint(
-                F("tenant"), Lower("name"), name="mechanics_specialty_unique_name"
-            ),
+            models.UniqueConstraint(Lower("name"), name="mechanics_specialty_unique_name"),
         ]
 
     def __str__(self) -> str:
@@ -45,23 +42,21 @@ class SkillLevel(models.TextChoices):
     SENIOR = "SENIOR", "Sénior"
 
 
-class Mechanic(TenantOwnedModel):
-    workshop = models.ForeignKey(
-        Workshop, on_delete=models.PROTECT, related_name="mechanics", verbose_name="oficina"
-    )
-    # Opcional: há mecânicos sem acesso à aplicação (RF-MEC-01).
-    user = models.ForeignKey(
+class Mechanic(BaseModel):
+    # Opcional: há mecânicos sem acesso à aplicação (RF-MEC-01). Um utilizador
+    # (perfil Mecânico) liga-se, no máximo, a uma ficha de mecânico.
+    user = models.OneToOneField(
         settings.AUTH_USER_MODEL,
         on_delete=models.PROTECT,
         null=True,
         blank=True,
-        related_name="mechanic_profiles",
+        related_name="mechanic_profile",
         verbose_name="utilizador",
     )
     full_name = models.CharField("nome completo", max_length=150)
     phone = models.CharField("telefone", max_length=20, blank=True)
     employee_code = models.CharField("n.º de funcionário", max_length=20, blank=True)
-    # Custo interno (produtividade/margens): só gestão e financeiro o vêem.
+    # Custo interno (produtividade/margens): só o Administrador o vê.
     hourly_cost = models.DecimalField(
         "custo por hora (Kz)",
         max_digits=14,
@@ -79,12 +74,7 @@ class Mechanic(TenantOwnedModel):
         ordering = ["full_name"]
         constraints = [
             models.UniqueConstraint(
-                fields=["tenant", "user"],
-                condition=Q(user__isnull=False),
-                name="mechanics_mechanic_unique_user",
-            ),
-            models.UniqueConstraint(
-                fields=["tenant", "employee_code"],
+                fields=["employee_code"],
                 condition=~Q(employee_code=""),
                 name="mechanics_mechanic_unique_code",
             ),
@@ -98,7 +88,7 @@ class Mechanic(TenantOwnedModel):
         return self.full_name
 
 
-class MechanicSpecialty(TenantOwnedModel):
+class MechanicSpecialty(BaseModel):
     mechanic = models.ForeignKey(Mechanic, on_delete=models.CASCADE, related_name="skills")
     specialty = models.ForeignKey(Specialty, on_delete=models.PROTECT, related_name="skills")
     level = models.CharField("nível", max_length=10, choices=SkillLevel.choices)
@@ -124,7 +114,7 @@ class Weekday(models.IntegerChoices):
     SUNDAY = 6, "Domingo"
 
 
-class WorkSchedule(TenantOwnedModel):
+class WorkSchedule(BaseModel):
     """Um período de trabalho semanal; vários por dia (ex.: manhã e tarde)."""
 
     mechanic = models.ForeignKey(Mechanic, on_delete=models.CASCADE, related_name="schedule")
@@ -148,7 +138,7 @@ class WorkSchedule(TenantOwnedModel):
         ]
 
 
-class Absence(TenantOwnedModel):
+class Absence(BaseModel):
     mechanic = models.ForeignKey(Mechanic, on_delete=models.CASCADE, related_name="absences")
     start_at = models.DateTimeField("início")
     end_at = models.DateTimeField("fim")

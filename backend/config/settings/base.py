@@ -40,10 +40,7 @@ THIRD_PARTY_APPS = [
 # Aplicações de domínio: adicionadas apenas quando a respectiva fase começa.
 LOCAL_APPS = [
     "apps.core",
-    "apps.tenants",
-    "apps.subscriptions",
     "apps.accounts",
-    "apps.workshops",
     "apps.customers",
     "apps.vehicles",
     "apps.mechanics",
@@ -52,6 +49,7 @@ LOCAL_APPS = [
     "apps.diagnostics",
     "apps.service_orders",
     "apps.inventory",
+    "apps.dashboard",
     "apps.demo",
 ]
 
@@ -64,6 +62,7 @@ MIDDLEWARE = [
     "apps.core.middleware.RequestIdMiddleware",
     "django.middleware.security.SecurityMiddleware",
     "corsheaders.middleware.CorsMiddleware",
+    "apps.core.middleware.MaxBodySizeMiddleware",
     "django.contrib.sessions.middleware.SessionMiddleware",
     "django.middleware.common.CommonMiddleware",
     "django.middleware.csrf.CsrfViewMiddleware",
@@ -178,13 +177,16 @@ MEDIA_URL = "media/"
 MEDIA_ROOT = BASE_DIR / "media"
 DATA_UPLOAD_MAX_MEMORY_SIZE = 10 * 1024 * 1024
 FILE_UPLOAD_MAX_MEMORY_SIZE = 10 * 1024 * 1024
+# Tecto do corpo do pedido, verificado antes da leitura (ficheiro de 10 MB + campos).
+MAX_REQUEST_BODY_BYTES = 12 * 1024 * 1024
+DATA_UPLOAD_MAX_NUMBER_FIELDS = 2000
 
 # --- Django REST Framework --------------------------------------------------
 
 REST_FRAMEWORK = {
     # Negar por omissão (06_SECURITY.md §1). Endpoints públicos declaram
     # AllowAny explicitamente.
-    "DEFAULT_AUTHENTICATION_CLASSES": ["apps.accounts.authentication.TenantJWTAuthentication"],
+    "DEFAULT_AUTHENTICATION_CLASSES": ["apps.accounts.authentication.UserJWTAuthentication"],
     "DEFAULT_PERMISSION_CLASSES": ["rest_framework.permissions.IsAuthenticated"],
     "DEFAULT_RENDERER_CLASSES": ["rest_framework.renderers.JSONRenderer"],
     "DEFAULT_PARSER_CLASSES": ["rest_framework.parsers.JSONParser"],
@@ -195,13 +197,16 @@ REST_FRAMEWORK = {
     # Limites por âmbito para endpoints públicos sensíveis (06_SECURITY.md §7).
     "DEFAULT_THROTTLE_RATES": {
         "password_reset": "5/hour",
-        "invitation_accept": "20/hour",
+        "login": "10/min",  # por IP, além do bloqueio por conta
+        "refresh": "30/min",
+        "upload": "30/min",
     },
+    "NUM_PROXIES": env.int("TRUSTED_PROXY_COUNT", default=0),
     "DEFAULT_PAGINATION_CLASS": "apps.core.pagination.StandardPagination",
     "PAGE_SIZE": 20,
     "DEFAULT_FILTER_BACKENDS": [
         "rest_framework.filters.SearchFilter",
-        "rest_framework.filters.OrderingFilter",
+        "apps.core.filters.SafeOrderingFilter",
     ],
     "UNAUTHENTICATED_USER": None,
 }
@@ -215,7 +220,6 @@ SPECTACULAR_SETTINGS = {
     "COMPONENT_SPLIT_REQUEST": True,
     # Nomes explícitos para enumerações com o mesmo nome de campo ("status").
     "ENUM_NAME_OVERRIDES": {
-        "TenantStatusEnum": "apps.tenants.models.TenantStatus",
         "AppointmentStatusEnum": "apps.appointments.models.AppointmentStatus",
         "DiagnosticStatusEnum": "apps.diagnostics.models.DiagnosticStatus",
         "QuoteStatusEnum": "apps.service_orders.models.QuoteStatus",
@@ -229,11 +233,9 @@ SPECTACULAR_SETTINGS = {
         "ToolConditionEnum": "apps.inventory.models.ToolCondition",
         "CountStatusEnum": "apps.inventory.models.CountStatus",
         "InspectionConditionEnum": "apps.diagnostics.models.Condition",
-        "SubscriptionStatusEnum": "apps.subscriptions.models.SubscriptionStatus",
         "ComponentStatusEnum": "apps.core.health.COMPONENT_STATUSES",
         "ReadinessStatusEnum": ["ok", "unavailable"],
         "RoleEnum": "apps.accounts.models.Role",
-        "StaffRoleEnum": "apps.accounts.models.STAFF_ROLE_CHOICES",
     },
     # Em produção o acesso ao schema exige utilizador staff (sobreposto em prod.py).
     "SERVE_PERMISSIONS": ["rest_framework.permissions.AllowAny"],
@@ -264,10 +266,12 @@ AUTH_REFRESH_COOKIE_SECURE = env.bool("AUTH_REFRESH_COOKIE_SECURE", default=True
 AUTH_REFRESH_COOKIE_SAMESITE = "Strict"
 
 # Bloqueio de login (RF-ACC-09) e tokens de e-mail (06_SECURITY.md §4).
-LOGIN_MAX_FAILURES = 5
+LOGIN_MAX_FAILURES = 5  # por (e-mail, IP)
+LOGIN_MAX_FAILURES_PER_ACCOUNT = 20  # por e-mail, de qualquer IP
 LOGIN_LOCKOUT_SECONDS = 15 * 60
+# Proxies de confiança à frente do Django (Nginx = 1). 0 = ignorar X-Forwarded-For.
+TRUSTED_PROXY_COUNT = env.int("TRUSTED_PROXY_COUNT", default=0)
 PASSWORD_RESET_TIMEOUT = 30 * 60  # gerador de tokens do Django
-INVITATION_VALIDITY_HOURS = 72
 
 # Endereço da aplicação Web, usado nos links dos e-mails (convites, recuperação).
 FRONTEND_URL = env("FRONTEND_URL", default="http://localhost:8081").rstrip("/")

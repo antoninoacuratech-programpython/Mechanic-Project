@@ -8,13 +8,11 @@ from django.db import transaction
 from django.urls import reverse
 from django.utils import timezone
 
-from apps.accounts import services as account_services
 from apps.accounts.models import Role
-from apps.accounts.tests.factories import UserFactory
 from apps.core.money import line_amounts
+from apps.core.services import next_document_number
 from apps.customers.tests.factories import CustomerFactory
 from apps.diagnostics.tests.factories import DiagnosticFactory
-from apps.mechanics.tests.factories import MechanicFactory
 from apps.service_orders.models import (
     OrderStatus,
     Quote,
@@ -23,12 +21,8 @@ from apps.service_orders.models import (
     ServiceOrderTask,
     TaskStatus,
 )
-from apps.subscriptions.services import get_subscription
-from apps.tenants.tests.factories import TenantFactory
 from apps.vehicles.models import MileageReading
 from apps.vehicles.tests.factories import VehicleFactory
-from apps.workshops.services import next_document_number
-from apps.workshops.tests.factories import WorkshopFactory
 
 from .factories import CatalogItemFactory, QuoteFactory, ServiceOrderFactory, TaskFactory
 
@@ -49,38 +43,24 @@ def url(kind, obj, name="detail"):
     )
 
 
-@pytest.fixture
-def company():
-    tenant = TenantFactory()
-    tenant.settings.default_vat_rate = Decimal("14.00")
-    tenant.settings.quote_validity_days = 15
-    tenant.settings.save()
-    return tenant
+@pytest.fixture(autouse=True)
+def configured(oficina):
+    """IVA a 14 % e orçamentos válidos por 15 dias."""
+    oficina.quote_validity_days = 15
+    oficina.save()
+    return oficina
 
 
 @pytest.fixture
-def setup(company):
-    workshop = WorkshopFactory(tenant=company, code="TAL")
-    customer = CustomerFactory(tenant=company)
-    vehicle = VehicleFactory(tenant=company, customer=customer, current_mileage=50_000)
-    mechanic = MechanicFactory(tenant=company, workshop=workshop)
-    return {"workshop": workshop, "customer": customer, "vehicle": vehicle, "mechanic": mechanic}
-
-
-@pytest.fixture
-def as_role(company, client_for):
-    def make(role, user=None):
-        membership = account_services.add_membership(
-            tenant=company, user=user or UserFactory(), role=role, all_workshops=True
-        )
-        return client_for(membership.user, membership)
-
-    return make
+def setup(mechanic_user):
+    customer = CustomerFactory()
+    vehicle = VehicleFactory(customer=customer, current_mileage=50_000)
+    mechanic = mechanic_user.mechanic_profile
+    return {"customer": customer, "vehicle": vehicle, "mechanic": mechanic}
 
 
 def parties(setup):
     return {
-        "workshop": str(setup["workshop"].pk),
         "customer": str(setup["customer"].pk),
         "vehicle": str(setup["vehicle"].pk),
     }
@@ -112,15 +92,14 @@ def test_line_amounts_round_half_up_per_line():
     assert line_amounts(Decimal(1), Decimal(5), Decimal(10), Decimal(14))[0] == Decimal("0.00")
 
 
-def test_document_numbers_are_sequential_per_workshop_and_type(company):
-    workshop = WorkshopFactory(tenant=company, code="LDA")
+def test_document_numbers_are_sequential_per_type():
     year = timezone.localdate().year
     with transaction.atomic():
-        first = next_document_number(workshop=workshop, doc_type="OS")
-        second = next_document_number(workshop=workshop, doc_type="OS")
-        quote = next_document_number(workshop=workshop, doc_type="ORC", prefix="ORC-")
-    assert (first, second) == (f"LDA-{year}-000001", f"LDA-{year}-000002")
-    assert quote == f"ORC-LDA-{year}-000001"
+        first = next_document_number(doc_type="OS", prefix="OS")
+        second = next_document_number(doc_type="OS", prefix="OS")
+        quote = next_document_number(doc_type="ORC", prefix="ORC")
+    assert (first, second) == (f"OS-{year}-000001", f"OS-{year}-000002")
+    assert quote == f"ORC-{year}-000001"
 
 
 # --- Orçamentos ---------------------------------------------------------------------
@@ -131,7 +110,7 @@ def test_create_quote_computes_totals_in_backend(as_role, setup):
 
     assert response.status_code == 201, response.json()
     body = response.json()
-    assert body["number"].startswith("ORC-TAL-")
+    assert body["number"].startswith(f"ORC-{timezone.localdate().year}-")
     assert body["status"] == "RASCUNHO"
     # 15000 + (2 × 8500,50 − 1000) = 31001,00; IVA 14 % = 4340,14
     assert body["subtotal"] == "31001.00"
@@ -140,10 +119,10 @@ def test_create_quote_computes_totals_in_backend(as_role, setup):
     assert body["items"][1]["tax_rate"] == "14.00"
 
 
-def test_catalog_fills_description_and_price(as_role, company, setup):
-    item = CatalogItemFactory(tenant=company, name="Mudança de óleo", default_price=12500)
+def test_catalog_fills_description_and_price(as_role, setup):
+    item = CatalogItemFactory(name="Mudança de óleo", default_price=12500)
 
-    response = as_role(Role.OWNER).post(
+    response = as_role(Role.ADMIN).post(
         QUOTES, {**parties(setup), "items": [{"item_type": "LABOUR", "service_item": str(item.pk)}]}
     )
 
@@ -152,11 +131,11 @@ def test_catalog_fills_description_and_price(as_role, company, setup):
     assert line["unit_price"] == "12500.00"
 
 
-def test_quote_requires_vat_configured(as_role, company, setup):
-    company.settings.default_vat_rate = None
-    company.settings.save()
+def test_quote_requires_vat_configured(as_role, configured, setup):
+    configured.default_vat_rate = None
+    configured.save()
 
-    response = as_role(Role.OWNER).post(QUOTES, {**parties(setup), "items": LINES})
+    response = as_role(Role.ADMIN).post(QUOTES, {**parties(setup), "items": LINES})
 
     assert response.status_code == 409 and code(response) == "VAT_RATE_NOT_CONFIGURED"
 
@@ -173,7 +152,7 @@ def test_editing_sent_quote_creates_revision(as_role, setup):
     assert edited.json()["total"] == "17100.00"
 
 
-def test_decision_requires_sent_quote_and_reason_to_reject(as_role, company, setup):
+def test_decision_requires_sent_quote_and_reason_to_reject(as_role, setup):
     client = as_role(Role.RECEPTIONIST)
     quote = client.post(QUOTES, {**parties(setup), "items": LINES}).json()
     decide = url("quote", quote["id"], "decide")
@@ -194,17 +173,15 @@ def test_decision_requires_sent_quote_and_reason_to_reject(as_role, company, set
     assert locked.status_code == 409 and code(locked) == "QUOTE_LOCKED"
 
 
-def test_expired_quote_cannot_be_approved(as_role, company, setup):
+def test_expired_quote_cannot_be_approved(as_role, setup):
     quote = QuoteFactory(
-        tenant=company,
-        workshop=setup["workshop"],
         customer=setup["customer"],
         vehicle=setup["vehicle"],
         status=QuoteStatus.ENVIADO,
         valid_until=timezone.localdate() - timedelta(days=1),
     )
 
-    response = as_role(Role.OWNER).post(
+    response = as_role(Role.ADMIN).post(
         url("quote", quote, "decide"), {"approve": True, "channel": "TELEFONE"}
     )
 
@@ -213,10 +190,16 @@ def test_expired_quote_cannot_be_approved(as_role, company, setup):
     assert quote.status == QuoteStatus.EXPIRADO
 
 
-def test_chief_cannot_record_customer_decision(as_role, company, setup):
-    quote = QuoteFactory(tenant=company, status=QuoteStatus.ENVIADO)
+def test_mechanic_cannot_record_customer_decision(as_role, setup):
+    order = TaskFactory(mechanic=setup["mechanic"]).service_order
+    quote = QuoteFactory(
+        status=QuoteStatus.ENVIADO,
+        service_order=order,
+        customer=order.customer,
+        vehicle=order.vehicle,
+    )
 
-    response = as_role(Role.WORKSHOP_CHIEF).post(
+    response = as_role(Role.MECHANIC).post(
         url("quote", quote, "decide"), {"approve": True, "channel": "TELEFONE"}
     )
 
@@ -226,17 +209,14 @@ def test_chief_cannot_record_customer_decision(as_role, company, setup):
 # --- Fluxo completo da OS -------------------------------------------------------------
 
 
-def test_full_order_lifecycle(as_role, company, setup):
+def test_full_order_lifecycle(as_role, setup):
     reception = as_role(Role.RECEPTIONIST)
-    chief = as_role(Role.WORKSHOP_CHIEF)
-    mechanic_user = UserFactory()
-    setup["mechanic"].user = mechanic_user
-    setup["mechanic"].save()
-    mechanic = as_role(Role.MECHANIC, user=mechanic_user)
+    admin = as_role(Role.ADMIN)
+    mechanic = as_role(Role.MECHANIC)
 
     # Abertura com quilometragem de entrada
     order = reception.post(ORDERS, {**parties(setup), "mileage_in": 51_000}).json()
-    assert order["number"].startswith("TAL-")
+    assert order["number"].startswith(f"OS-{timezone.localdate().year}-")
     assert order["status"] == "ABERTA"
     assert MileageReading.objects.filter(source="ORDER_IN", value=51_000).exists()
 
@@ -253,9 +233,9 @@ def test_full_order_lifecycle(as_role, company, setup):
     assert len(detail["items"]) == 2
 
     # Execução exige tarefas
-    refused = chief.post(url("order", order["id"], "transition"), {"to": "EM_EXECUCAO"})
+    refused = admin.post(url("order", order["id"], "transition"), {"to": "EM_EXECUCAO"})
     assert code(refused) == "ORDER_NO_TASKS"
-    task = chief.post(
+    task = admin.post(
         TASKS,
         {
             "service_order": order["id"],
@@ -263,17 +243,17 @@ def test_full_order_lifecycle(as_role, company, setup):
             "title": "Substituir pastilhas",
         },
     ).json()
-    chief.post(url("order", order["id"], "transition"), {"to": "EM_EXECUCAO"})
+    admin.post(url("order", order["id"], "transition"), {"to": "EM_EXECUCAO"})
 
     # O mecânico trabalha na sua tarefa
     assert mechanic.post(url("task", task["id"], "start")).json()["status"] == "EM_CURSO"
     assert mechanic.post(url("task", task["id"], "complete")).json()["status"] == "CONCLUIDA"
 
     # Controlo de qualidade, conclusão com km de saída, entrega
-    chief.post(url("order", order["id"], "transition"), {"to": "CONTROLO_QUALIDADE"})
-    no_km = chief.post(url("order", order["id"], "transition"), {"to": "CONCLUIDA"})
+    admin.post(url("order", order["id"], "transition"), {"to": "CONTROLO_QUALIDADE"})
+    no_km = admin.post(url("order", order["id"], "transition"), {"to": "CONCLUIDA"})
     assert no_km.status_code == 400
-    done = chief.post(
+    done = admin.post(
         url("order", order["id"], "transition"), {"to": "CONCLUIDA", "mileage_out": 51_012}
     )
     assert done.json()["status"] == "CONCLUIDA"
@@ -291,10 +271,10 @@ def test_full_order_lifecycle(as_role, company, setup):
     ]
 
 
-def test_approved_prices_are_frozen(as_role, company, setup):
+def test_approved_prices_are_frozen(as_role, setup):
     """Mudar o catálogo depois da aprovação não altera a OS (RF-SOR-13)."""
-    item = CatalogItemFactory(tenant=company, default_price=10_000)
-    client = as_role(Role.OWNER)
+    item = CatalogItemFactory(default_price=10_000)
+    client = as_role(Role.ADMIN)
     order = client.post(ORDERS, {**parties(setup), "mileage_in": 51_000}).json()
     quote = client.post(
         QUOTES,
@@ -312,16 +292,14 @@ def test_approved_prices_are_frozen(as_role, company, setup):
     assert client.get(url("order", order["id"])).json()["items"][0]["unit_price"] == "10000.00"
 
 
-def test_additional_work_needs_new_approval(as_role, company, setup):
+def test_additional_work_needs_new_approval(as_role, setup):
     """Trabalho adicional durante a execução: nova aprovação; rejeitado, a OS volta a aprovada."""
     order = ServiceOrderFactory(
-        tenant=company,
-        workshop=setup["workshop"],
         customer=setup["customer"],
         vehicle=setup["vehicle"],
         status=OrderStatus.EM_EXECUCAO,
     )
-    client = as_role(Role.OWNER)
+    client = as_role(Role.ADMIN)
     first = client.post(QUOTES, {"service_order": str(order.pk), "items": LINES}).json()
     duplicate = client.post(QUOTES, {"service_order": str(order.pk), "items": LINES})
     client.post(url("quote", first["id"], "send"))
@@ -331,7 +309,6 @@ def test_additional_work_needs_new_approval(as_role, company, setup):
 
     # Já havia trabalho aprovado: a rejeição devolve a OS a "Aprovada".
     order.items.create(
-        tenant=company,
         item_type="LABOUR",
         description="Inicial",
         quantity=1,
@@ -349,15 +326,13 @@ def test_additional_work_needs_new_approval(as_role, company, setup):
     assert order.status == OrderStatus.APROVADA
 
 
-def test_quote_from_diagnostic_then_order(as_role, company, setup):
+def test_quote_from_diagnostic_then_order(as_role, setup):
     diagnostic = DiagnosticFactory(
-        tenant=company,
-        workshop=setup["workshop"],
         customer=setup["customer"],
         vehicle=setup["vehicle"],
         mileage_in=52_000,
     )
-    client = as_role(Role.OWNER)
+    client = as_role(Role.ADMIN)
     quote = client.post(QUOTES, {"diagnostic": str(diagnostic.pk), "items": LINES}).json()
     client.post(url("quote", quote["id"], "send"))
     client.post(url("quote", quote["id"], "decide"), {"approve": True, "channel": "PRESENCIAL"})
@@ -373,77 +348,71 @@ def test_quote_from_diagnostic_then_order(as_role, company, setup):
     assert code(again) == "QUOTE_ALREADY_HAS_ORDER"
 
 
-def test_cancel_requires_reason_and_permission(as_role, company):
-    order = ServiceOrderFactory(tenant=company)
+def test_cancel_requires_reason_and_permission(as_role, setup):
+    # O mecânico tem uma tarefa na OS (vê-a), mas não pode cancelar.
+    order = TaskFactory(mechanic=setup["mechanic"]).service_order
 
-    by_reception = as_role(Role.RECEPTIONIST).post(
+    by_mechanic = as_role(Role.MECHANIC).post(
         url("order", order, "transition"), {"to": "CANCELADA", "reason": "Desistiu"}
     )
-    no_reason = as_role(Role.MANAGER).post(url("order", order, "transition"), {"to": "CANCELADA"})
-    ok = as_role(Role.MANAGER).post(
+    reception = as_role(Role.RECEPTIONIST)
+    no_reason = reception.post(url("order", order, "transition"), {"to": "CANCELADA"})
+    ok = reception.post(
         url("order", order, "transition"), {"to": "CANCELADA", "reason": "Desistiu"}
     )
 
-    assert by_reception.status_code == 403
+    assert by_mechanic.status_code == 403
     assert no_reason.status_code == 400
     assert ok.json()["status"] == "CANCELADA"
 
 
-def test_approval_is_not_a_manual_transition(as_role, company):
-    order = ServiceOrderFactory(tenant=company, status=OrderStatus.AGUARDANDO_APROVACAO)
+def test_approval_is_not_a_manual_transition(as_role):
+    order = ServiceOrderFactory(status=OrderStatus.AGUARDANDO_APROVACAO)
 
-    response = as_role(Role.OWNER).post(url("order", order, "transition"), {"to": "APROVADA"})
+    response = as_role(Role.ADMIN).post(url("order", order, "transition"), {"to": "APROVADA"})
 
     assert response.status_code == 409 and code(response) == "INVALID_TRANSITION"
 
 
-def test_reopen_only_management_with_reason(as_role, company):
-    order = ServiceOrderFactory(tenant=company, status=OrderStatus.ENTREGUE)
+def test_reopen_only_admin_with_reason(as_role):
+    order = ServiceOrderFactory(status=OrderStatus.ENTREGUE)
 
-    chief = as_role(Role.WORKSHOP_CHIEF).post(url("order", order, "reopen"), {"reason": "x"})
-    manager = as_role(Role.MANAGER).post(url("order", order, "reopen"), {"reason": "Ruído voltou"})
+    reception = as_role(Role.RECEPTIONIST).post(url("order", order, "reopen"), {"reason": "x"})
+    admin = as_role(Role.ADMIN)
+    no_reason = admin.post(url("order", order, "reopen"), {"reason": ""})
+    ok = admin.post(url("order", order, "reopen"), {"reason": "Ruído voltou"})
 
-    assert chief.status_code == 403
-    assert manager.json()["status"] == "EM_EXECUCAO"
-
-
-def test_monthly_order_limit(as_role, company, setup):
-    plan = get_subscription(company).plan
-    plan.max_orders_month = 0
-    plan.save()
-
-    response = as_role(Role.OWNER).post(ORDERS, {**parties(setup), "mileage_in": 51_000})
-
-    assert response.status_code == 403 and code(response) == "PLAN_LIMIT_REACHED"
+    assert reception.status_code == 403
+    assert no_reason.status_code == 400
+    assert ok.json()["status"] == "EM_EXECUCAO"
 
 
 # --- Tarefas ------------------------------------------------------------------------
 
 
-def test_task_time_tracking_and_single_running_task(as_role, company):
-    order = ServiceOrderFactory(tenant=company, status=OrderStatus.EM_EXECUCAO)
-    first = TaskFactory(tenant=company, service_order=order)
-    second = TaskFactory(tenant=company, service_order=order, mechanic=first.mechanic)
-    chief = as_role(Role.WORKSHOP_CHIEF)
+def test_task_time_tracking_and_single_running_task(as_role):
+    order = ServiceOrderFactory(status=OrderStatus.EM_EXECUCAO)
+    first = TaskFactory(service_order=order)
+    second = TaskFactory(service_order=order, mechanic=first.mechanic)
+    admin = as_role(Role.ADMIN)
 
-    chief.post(url("task", first, "start"))
-    blocked = chief.post(url("task", second, "start"))
+    admin.post(url("task", first, "start"))
+    blocked = admin.post(url("task", second, "start"))
     ServiceOrderTask.objects.filter(pk=first.pk).update(
         running_since=timezone.now() - timedelta(minutes=90)
     )
-    paused = chief.post(url("task", first, "pause"))
+    paused = admin.post(url("task", first, "pause"))
 
     assert code(blocked) == "TASK_ALREADY_RUNNING"
     assert paused.json()["status"] == "PAUSADA"
     assert paused.json()["worked_hours"] == "1.50"
 
 
-def test_mechanic_works_only_on_own_tasks(as_role, company):
-    order = ServiceOrderFactory(tenant=company, status=OrderStatus.EM_EXECUCAO)
-    user = UserFactory()
-    mine = TaskFactory(tenant=company, service_order=order, mechanic__user=user)
-    other = TaskFactory(tenant=company, service_order=order)
-    mechanic = as_role(Role.MECHANIC, user=user)
+def test_mechanic_works_only_on_own_tasks(as_role, setup):
+    order = ServiceOrderFactory(status=OrderStatus.EM_EXECUCAO)
+    mine = TaskFactory(service_order=order, mechanic=setup["mechanic"])
+    other = TaskFactory(service_order=order)
+    mechanic = as_role(Role.MECHANIC)
 
     listed = {t["id"] for t in mechanic.get(TASKS).json()["results"]}
     started = mechanic.post(url("task", mine, "start"))
@@ -458,29 +427,22 @@ def test_mechanic_works_only_on_own_tasks(as_role, company):
     assert assign.status_code == 403
 
 
-def test_task_needs_order_in_progress_to_start(as_role, company):
-    task = TaskFactory(tenant=company, service_order__status=OrderStatus.APROVADA)
+def test_task_needs_order_in_progress_to_start(as_role):
+    task = TaskFactory(service_order__status=OrderStatus.APROVADA)
 
-    response = as_role(Role.OWNER).post(url("task", task, "start"))
+    response = as_role(Role.ADMIN).post(url("task", task, "start"))
 
     assert code(response) == "ORDER_NOT_IN_PROGRESS"
     task.refresh_from_db()
     assert task.status == TaskStatus.PENDENTE
 
 
-def test_quotes_and_orders_hidden_from_mechanic_unless_involved(as_role, company):
-    user = UserFactory()
-    mine = TaskFactory(tenant=company, mechanic__user=user).service_order
-    QuoteFactory(
-        tenant=company,
-        service_order=mine,
-        workshop=mine.workshop,
-        customer=mine.customer,
-        vehicle=mine.vehicle,
-    )
-    ServiceOrderFactory(tenant=company)
-    QuoteFactory(tenant=company)
-    mechanic = as_role(Role.MECHANIC, user=user)
+def test_quotes_and_orders_hidden_from_mechanic_unless_involved(as_role, setup):
+    mine = TaskFactory(mechanic=setup["mechanic"]).service_order
+    QuoteFactory(service_order=mine, customer=mine.customer, vehicle=mine.vehicle)
+    ServiceOrderFactory()
+    QuoteFactory()
+    mechanic = as_role(Role.MECHANIC)
 
     orders = {o["id"] for o in mechanic.get(ORDERS).json()["results"]}
     quotes = mechanic.get(QUOTES).json()["results"]

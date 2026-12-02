@@ -136,7 +136,7 @@ function PartPicker({ onPick }: { onPick: (line: DraftLine) => void }) {
               })
             }
           >
-            {part.name} · {formatKz(part.sale_price)} · stock {formatQty(part.total_quantity, part.unit)}
+            {part.name} · {formatKz(part.sale_price)} · estoque {formatQty(part.quantity, part.unit)}
           </Chip>
         ))}
         {parts.data && items.length === 0 ? <Text style={styles.muted}>Sem peças{search ? ' para esta pesquisa' : ''}.</Text> : null}

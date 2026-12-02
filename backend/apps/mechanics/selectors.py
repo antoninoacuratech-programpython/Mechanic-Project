@@ -1,35 +1,33 @@
-"""Consultas de mecânicos, sempre limitadas às oficinas acessíveis (RF-WSH-04)."""
+"""Consultas de mecânicos."""
 
 from datetime import datetime
 
 from django.db.models import QuerySet
 from django.utils import timezone
 
-from apps.accounts.models import Membership, Role
-from apps.tenants.models import Tenant
-from apps.workshops.selectors import accessible_workshop_ids
+from apps.accounts.models import Role, User
 
 from .models import Absence, Mechanic
 
-# Perfis que podem ter perfil de mecânico ligado ao utilizador.
-LINKABLE_ROLES = (Role.MECHANIC, Role.WORKSHOP_CHIEF)
+
+def mechanics_queryset() -> QuerySet[Mechanic]:
+    return Mechanic.objects.select_related("user")
 
 
-def mechanics_for_membership(*, tenant: Tenant, membership: Membership) -> QuerySet[Mechanic]:
-    return Mechanic.objects.filter(
-        tenant=tenant,
-        workshop_id__in=accessible_workshop_ids(tenant=tenant, membership=membership),
-    ).select_related("workshop", "user")
+def mechanic_for_user(user) -> Mechanic | None:
+    """Ficha de mecânico activa ligada ao utilizador (ou None)."""
+    if user is None or not getattr(user, "is_authenticated", False):
+        return None
+    return Mechanic.objects.filter(user_id=user.pk, is_active=True).first()
 
 
-def linkable_memberships(tenant: Tenant) -> QuerySet[Membership]:
-    """Membros activos (mecânicos e chefes de oficina) ainda sem perfil de mecânico."""
-    linked = Mechanic.objects.filter(tenant=tenant, user__isnull=False).values("user_id")
+def linkable_users() -> QuerySet[User]:
+    """Utilizadores activos com perfil Mecânico ainda sem ficha de mecânico."""
+    linked = Mechanic.objects.filter(user__isnull=False).values("user_id")
     return (
-        Membership.objects.filter(tenant=tenant, is_active=True, role__in=LINKABLE_ROLES)
-        .exclude(user_id__in=linked)
-        .select_related("user")
-        .order_by("user__first_name", "user__last_name")
+        User.objects.filter(is_active=True, role=Role.MECHANIC)
+        .exclude(id__in=linked)
+        .order_by("first_name", "last_name")
     )
 
 
@@ -51,7 +49,7 @@ def availability_issues(mechanic: Mechanic, start: datetime, end: datetime) -> l
     - mecânico inactivo;
     - ausência que se sobreponha;
     - com horário semanal definido, o intervalo tem de caber num período desse dia
-      (hora local da empresa); sem horário definido não há restrição de horas.
+      (hora local da oficina); sem horário definido não há restrição de horas.
     """
     issues = []
     if not mechanic.is_active:

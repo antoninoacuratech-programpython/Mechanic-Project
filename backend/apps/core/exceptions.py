@@ -9,6 +9,7 @@ apenas nos logs.
 import logging
 from typing import Any
 
+from django.core.exceptions import ValidationError as DjangoValidationError
 from django.db import OperationalError as DatabaseOperationalError
 from django.http import HttpRequest, HttpResponse, JsonResponse
 from django.views import defaults
@@ -110,6 +111,13 @@ def _body(
     }
 
 
+def _from_query(context: dict) -> bool:
+    """Pedido de leitura com filtros na query string (onde valores mal formados
+    rebentam no ORM). Erros noutros sítios continuam a ser 500 e ficam no log."""
+    request = context.get("request")
+    return bool(request is not None and request.method == "GET" and request.query_params)
+
+
 def api_exception_handler(exc: Exception, context: dict) -> Response:
     response = drf_exception_handler(exc, context)
 
@@ -124,6 +132,18 @@ def api_exception_handler(exc: Exception, context: dict) -> Response:
                 "Tente novamente dentro de instantes.",
             ),
             status=status.HTTP_503_SERVICE_UNAVAILABLE,
+        )
+
+    if (
+        response is None
+        and isinstance(exc, (DjangoValidationError, ValueError))
+        and _from_query(context)
+    ):
+        # Filtro com valor mal formado (ex.: ?vehicle=abc, ?from=ontem): erro do
+        # cliente, não do servidor. Não expõe a mensagem interna.
+        return Response(
+            _body("VALIDATION_ERROR", "Parâmetro de pesquisa inválido."),
+            status=status.HTTP_400_BAD_REQUEST,
         )
 
     if response is None:

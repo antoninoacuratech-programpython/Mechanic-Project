@@ -1,11 +1,10 @@
 from rest_framework import serializers
 
 from apps.appointments.models import Appointment
-from apps.core.fields import TenantScopedRelatedField
+from apps.core.fields import RelatedField
 from apps.customers.models import Customer
 from apps.mechanics.models import Mechanic
 from apps.vehicles.models import Vehicle
-from apps.workshops.models import Workshop
 
 from .models import (
     Condition,
@@ -21,10 +20,6 @@ from .models import (
 
 class _Ref(serializers.Serializer):
     id = serializers.UUIDField()
-
-
-class DiagnosticWorkshopRef(_Ref):
-    name = serializers.CharField()
 
 
 class DiagnosticCustomerRef(_Ref):
@@ -99,7 +94,6 @@ class PhotoSerializer(serializers.ModelSerializer):
 
 
 class DiagnosticSerializer(serializers.ModelSerializer):
-    workshop = DiagnosticWorkshopRef(read_only=True)
     customer = DiagnosticCustomerRef(read_only=True)
     vehicle = DiagnosticVehicleRef(read_only=True)
     performed_by = DiagnosticMechanicRef(read_only=True, allow_null=True)
@@ -109,7 +103,6 @@ class DiagnosticSerializer(serializers.ModelSerializer):
         model = Diagnostic
         fields = [
             "id",
-            "workshop",
             "customer",
             "vehicle",
             "appointment",
@@ -148,18 +141,13 @@ class DiagnosticDetailSerializer(DiagnosticSerializer):
 
 
 class DiagnosticCreateSerializer(serializers.Serializer):
-    """Com `appointment`, oficina/cliente/veículo/técnico vêm do agendamento."""
+    """Com `appointment`, cliente/veículo/técnico vêm do agendamento."""
 
-    appointment = TenantScopedRelatedField(
-        queryset=Appointment.objects.all(), required=False, allow_null=True
-    )
-    workshop = TenantScopedRelatedField(queryset=Workshop.objects.all(), required=False)
-    customer = TenantScopedRelatedField(queryset=Customer.objects.all(), required=False)
-    vehicle = TenantScopedRelatedField(queryset=Vehicle.objects.all(), required=False)
-    performed_by = TenantScopedRelatedField(
-        queryset=Mechanic.objects.all(), required=False, allow_null=True
-    )
-    template = TenantScopedRelatedField(
+    appointment = RelatedField(queryset=Appointment.objects.all(), required=False, allow_null=True)
+    customer = RelatedField(queryset=Customer.objects.all(), required=False)
+    vehicle = RelatedField(queryset=Vehicle.objects.all(), required=False)
+    performed_by = RelatedField(queryset=Mechanic.objects.all(), required=False, allow_null=True)
+    template = RelatedField(
         queryset=InspectionTemplate.objects.filter(is_active=True), required=False, allow_null=True
     )
     mileage_in = serializers.IntegerField(min_value=0, max_value=5_000_000)
@@ -179,7 +167,7 @@ class FindingWriteSerializer(serializers.Serializer):
 
 
 class ResultWriteSerializer(serializers.Serializer):
-    item = TenantScopedRelatedField(queryset=InspectionItem.objects.all())
+    item = RelatedField(queryset=InspectionItem.objects.all())
     condition = serializers.ChoiceField(choices=Condition.choices)
     note = serializers.CharField(max_length=200, required=False, allow_blank=True, default="")
 
@@ -190,9 +178,7 @@ class DiagnosticUpdateSerializer(serializers.Serializer):
     customer_complaint = serializers.CharField(required=False)
     technical_diagnosis = serializers.CharField(required=False, allow_blank=True)
     recommendations = serializers.CharField(required=False, allow_blank=True)
-    performed_by = TenantScopedRelatedField(
-        queryset=Mechanic.objects.all(), required=False, allow_null=True
-    )
+    performed_by = RelatedField(queryset=Mechanic.objects.all(), required=False, allow_null=True)
     symptoms = serializers.ListField(
         child=serializers.CharField(max_length=200), required=False, max_length=50
     )

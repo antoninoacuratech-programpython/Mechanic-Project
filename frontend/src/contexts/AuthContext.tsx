@@ -43,7 +43,6 @@ interface AuthContextValue {
   /** Sessão terminada por expiração/revogação (para avisar no ecrã de login). */
   expired: boolean;
   login: (email: string, password: string) => Promise<Session>;
-  selectTenant: (membershipId: string) => Promise<Session>;
   applyTokens: (response: TokenResponse) => Promise<Session>;
   reloadSession: () => Promise<void>;
   logout: () => Promise<void>;
@@ -144,10 +143,6 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       applyTokens,
       endLocally,
       login: async (email, password) => applyTokens(await authApi.login(email, password)),
-      selectTenant: async (membershipId) => {
-        queryClient.clear(); // dados da empresa anterior nunca se misturam
-        return applyTokens(await authApi.selectTenant(membershipId));
-      },
       reloadSession: async () => setSession(await authApi.getSession()),
       logout: async () => {
         try {
@@ -170,7 +165,7 @@ export function useAuth(): AuthContextValue {
   return value;
 }
 
-/** Permissões RBAC da empresa activa — só para adaptar a interface. */
+/** Permissões do perfil do utilizador — só para adaptar a interface (o backend decide). */
 export function usePermission(code: string): boolean {
   const { session } = useAuth();
   return session?.permissions.includes(code) ?? false;

@@ -1,6 +1,6 @@
 from rest_framework import serializers
 
-from apps.core.fields import TenantScopedRelatedField
+from apps.core.fields import RelatedField
 from apps.customers.models import Customer
 
 from .models import FuelType, MileageReading, Vehicle, VehicleOwnership
@@ -75,7 +75,7 @@ class VehicleDetailSerializer(VehicleSerializer):
 
 
 class VehicleWriteSerializer(serializers.Serializer):
-    customer = TenantScopedRelatedField(queryset=Customer.objects.all())
+    customer = RelatedField(queryset=Customer.objects.all())
     plate = serializers.CharField(max_length=20)
     make = serializers.CharField(max_length=60)
     model = serializers.CharField(max_length=60, required=False, allow_blank=True)
@@ -101,7 +101,7 @@ class VehicleUpdateSerializer(serializers.Serializer):
 
 
 class TransferSerializer(serializers.Serializer):
-    customer = TenantScopedRelatedField(queryset=Customer.objects.all())
+    customer = RelatedField(queryset=Customer.objects.all())
 
 
 class MileageWriteSerializer(serializers.Serializer):

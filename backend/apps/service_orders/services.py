@@ -12,24 +12,21 @@ from datetime import timedelta
 from decimal import Decimal
 
 from django.db import IntegrityError, transaction
-from django.db.models import Sum
 from django.utils import timezone
 from rest_framework import serializers, status
 
-from apps.accounts.models import Membership, Role
+from apps.accounts.models import Role, User
 from apps.core.audit import audit
 from apps.core.exceptions import DomainError
+from apps.core.models import Oficina
 from apps.core.money import ZERO, line_amounts, money
+from apps.core.services import next_document_number
 from apps.customers.services import ensure_customer_active
 from apps.inventory import services as inventory
 from apps.inventory.models import MovementType, ReferenceType, StockMovement
-from apps.subscriptions.models import LimitKey
-from apps.subscriptions.services import ensure_within_limit
-from apps.tenants.models import Tenant
+from apps.mechanics.selectors import mechanic_for_user
 from apps.vehicles.models import MileageSource
 from apps.vehicles.services import record_mileage
-from apps.workshops.selectors import accessible_workshop_ids
-from apps.workshops.services import next_document_number
 
 from .models import (
     ItemType,
@@ -57,8 +54,8 @@ def _field_error(field: str, message: str) -> serializers.ValidationError:
 # --- Catálogo (RF-SOR-01) ----------------------------------------------------------
 
 
-def save_category(*, tenant: Tenant, name: str, category: ServiceCategory | None = None):
-    category = category or ServiceCategory(tenant=tenant)
+def save_category(*, name: str, category: ServiceCategory | None = None):
+    category = category or ServiceCategory()
     category.name = name.strip()
     try:
         with transaction.atomic():
@@ -71,10 +68,8 @@ def save_category(*, tenant: Tenant, name: str, category: ServiceCategory | None
 _CATALOG_FIELDS = ("category", "code", "name", "default_price", "estimated_hours", "is_active")
 
 
-def save_catalog_item(
-    *, tenant: Tenant, item: ServiceCatalogItem | None = None, request=None, **data
-):
-    item = item or ServiceCatalogItem(tenant=tenant)
+def save_catalog_item(*, item: ServiceCatalogItem | None = None, request=None, **data):
+    item = item or ServiceCatalogItem()
     for key, value in data.items():
         if key in _CATALOG_FIELDS:
             setattr(item, key, value.strip().upper() if key == "code" else value)
@@ -87,22 +82,17 @@ def save_catalog_item(
         raise DomainError(
             "Já existe um serviço com este código.", code="CATALOG_CODE_EXISTS"
         ) from exc
-    audit("catalog_item.saved", request=request, tenant=tenant, entity=item)
+    audit("catalog_item.saved", request=request, entity=item)
     return item
 
 
 # --- Validações comuns ------------------------------------------------------------
 
 
-def _validate_parties(membership: Membership, values: dict) -> None:
-    for field in ("workshop", "customer", "vehicle"):
+def _validate_parties(values: dict) -> None:
+    for field in ("customer", "vehicle"):
         if values.get(field) is None:
             raise _field_error(field, "Campo obrigatório.")
-    workshop = values["workshop"]
-    if workshop.id not in accessible_workshop_ids(tenant=membership.tenant, membership=membership):
-        raise _field_error("workshop", "Registo não encontrado.")
-    if not workshop.is_active:
-        raise DomainError("A oficina está desactivada.", code="WORKSHOP_INACTIVE")
     ensure_customer_active(values["customer"])
     vehicle = values["vehicle"]
     if vehicle.customer_id != values["customer"].id:
@@ -112,20 +102,20 @@ def _validate_parties(membership: Membership, values: dict) -> None:
 
 
 def _fill(values: dict, source) -> None:
-    """Preenche oficina/cliente/veículo a partir de um documento de origem; recusa
-    valores enviados que não correspondam."""
-    for field in ("workshop", "customer", "vehicle"):
+    """Preenche cliente/veículo a partir de um documento de origem; recusa valores
+    enviados que não correspondam."""
+    for field in ("customer", "vehicle"):
         given = values.get(field)
         if given is not None and given != getattr(source, field):
             raise _field_error(field, "Não corresponde ao documento de origem.")
         values[field] = getattr(source, field)
 
 
-def _default_vat(tenant: Tenant) -> Decimal:
-    rate = tenant.settings.default_vat_rate
+def _default_vat() -> Decimal:
+    rate = Oficina.get().default_vat_rate
     if rate is None:
         raise DomainError(
-            "Configure a taxa de IVA em Empresa → Configurações antes de criar orçamentos.",
+            "Configure a taxa de IVA nas configurações da oficina antes de criar orçamentos.",
             code="VAT_RATE_NOT_CONFIGURED",
         )
     return rate
@@ -134,7 +124,7 @@ def _default_vat(tenant: Tenant) -> Decimal:
 # --- Linhas e totais (ADR-0008) ----------------------------------------------------
 
 
-def _build_lines(tenant: Tenant, items: list[dict]) -> list[dict]:
+def _build_lines(items: list[dict]) -> list[dict]:
     lines = []
     default_vat = None
     for position, item in enumerate(items):
@@ -153,7 +143,7 @@ def _build_lines(tenant: Tenant, items: list[dict]) -> list[dict]:
             unit_price = part.sale_price if part else catalog.default_price
         tax_rate = item.get("tax_rate")
         if tax_rate is None:
-            default_vat = default_vat if default_vat is not None else _default_vat(tenant)
+            default_vat = default_vat if default_vat is not None else _default_vat()
             tax_rate = default_vat
         quantity = item.get("quantity") or Decimal(1)
         discount = item.get("discount") or ZERO
@@ -221,7 +211,6 @@ def _set_status(order: ServiceOrder, to: str, *, actor=None, reason="", request=
     order.status = to
     order.save()
     ServiceOrderStatusHistory.objects.create(
-        tenant=order.tenant,
         service_order=order,
         from_status=previous,
         to_status=to,
@@ -231,7 +220,6 @@ def _set_status(order: ServiceOrder, to: str, *, actor=None, reason="", request=
     audit(
         "service_order.status_changed",
         request=request,
-        tenant=order.tenant,
         entity=order,
         changes={"from": previous, "to": to, **({"reason": reason} if reason else {})},
     )
@@ -245,7 +233,6 @@ def _ensure_open_order(order: ServiceOrder) -> None:
 @transaction.atomic
 def create_order(
     *,
-    membership: Membership,
     actor=None,
     request=None,
     mileage_in: int | None = None,
@@ -253,9 +240,7 @@ def create_order(
     **data,
 ) -> ServiceOrder:
     """Abre uma OS (RF-SOR-05/06). Com `diagnostic`, os dados e a quilometragem vêm dele."""
-    tenant = membership.tenant
-    ensure_within_limit(tenant=tenant, key=LimitKey.ORDERS_MONTH)
-    values = {key: data.get(key) for key in ("workshop", "customer", "vehicle")}
+    values = {key: data.get(key) for key in ("customer", "vehicle")}
     diagnostic = data.get("diagnostic")
     if diagnostic is not None:
         if hasattr(diagnostic, "service_order"):
@@ -266,14 +251,13 @@ def create_order(
         mileage_in = diagnostic.mileage_in
     elif mileage_in is None:
         raise _field_error("mileage_in", "Indique a quilometragem de entrada.")
-    _validate_parties(membership, values)
+    _validate_parties(values)
     responsible = data.get("responsible")
-    if responsible is not None and responsible.workshop_id != values["workshop"].id:
-        raise _field_error("responsible", "O responsável não trabalha nesta oficina.")
+    if responsible is not None and not responsible.is_active:
+        raise _field_error("responsible", "O responsável tem de estar activo.")
 
     order = ServiceOrder.objects.create(
-        tenant=tenant,
-        number=next_document_number(workshop=values["workshop"], doc_type="OS"),
+        number=next_document_number(doc_type="OS", prefix="OS"),
         diagnostic=diagnostic,
         mileage_in=mileage_in,
         priority=data.get("priority") or "NORMAL",
@@ -295,7 +279,7 @@ def create_order(
             request=request,
         )
     ServiceOrderStatusHistory.objects.create(
-        tenant=tenant, service_order=order, to_status=OrderStatus.ABERTA, changed_by=actor
+        service_order=order, to_status=OrderStatus.ABERTA, changed_by=actor
     )
     # Diagnóstico com orçamentos ainda sem OS: passam a pertencer a esta OS.
     if diagnostic is not None:
@@ -313,7 +297,7 @@ def create_order(
                 request=request,
                 reason="Orçamento do diagnóstico já aprovado",
             )
-    audit("service_order.created", request=request, tenant=tenant, entity=order)
+    audit("service_order.created", request=request, entity=order)
     return order
 
 
@@ -323,8 +307,12 @@ _ORDER_EDITABLE = ("priority", "promised_at", "responsible", "customer_notes", "
 def update_order(*, order: ServiceOrder, request=None, **data) -> ServiceOrder:
     _ensure_open_order(order)
     new_responsible = data.get("responsible")
-    if new_responsible is not None and new_responsible.workshop_id != order.workshop_id:
-        raise _field_error("responsible", "O responsável não trabalha nesta oficina.")
+    if (
+        new_responsible is not None
+        and new_responsible != order.responsible
+        and not new_responsible.is_active
+    ):
+        raise _field_error("responsible", "O responsável tem de estar activo.")
     changed = []
     for key in _ORDER_EDITABLE:
         if key in data:
@@ -337,7 +325,6 @@ def update_order(*, order: ServiceOrder, request=None, **data) -> ServiceOrder:
         audit(
             "service_order.changed",
             request=request,
-            tenant=order.tenant,
             entity=order,
             changes={"fields": changed},
         )
@@ -405,7 +392,7 @@ def transition_order(
 
 @transaction.atomic
 def reopen_order(*, order: ServiceOrder, reason: str, actor=None, request=None) -> ServiceOrder:
-    """CONCLUIDA/ENTREGUE → EM_EXECUCAO (Gerente+, motivo obrigatório; 02 §5.1)."""
+    """CONCLUIDA/ENTREGUE → EM_EXECUCAO (Administrador, motivo obrigatório; 02 §5.1)."""
     if order.status not in (OrderStatus.CONCLUIDA, OrderStatus.ENTREGUE):
         raise DomainError("Só se reabrem OS concluídas ou entregues.", code="INVALID_TRANSITION")
     if not reason.strip():
@@ -442,9 +429,10 @@ def _locked_part_lines(order: ServiceOrder, lines: list[dict]) -> list[tuple]:
         raise _field_error("lines", "Linha repetida.")
     items = {
         item.id: item
-        for item in ServiceOrderItem.objects.select_for_update(of=("self",))
-        .select_related("part")
-        .filter(service_order=order, id__in=ids)
+        # As peças são bloqueadas depois, todas de uma vez (`inventory.lock_parts`).
+        for item in ServiceOrderItem.objects.select_for_update().filter(
+            service_order=order, id__in=ids
+        )
     }
     result = []
     for line in lines:
@@ -463,7 +451,6 @@ def _audit_parts(event: str, order: ServiceOrder, lines: list[dict], request) ->
     audit(
         event,
         request=request,
-        tenant=order.tenant,
         entity=order,
         changes={
             "lines": [
@@ -475,14 +462,15 @@ def _audit_parts(event: str, order: ServiceOrder, lines: list[dict], request) ->
 
 @transaction.atomic
 def issue_parts(*, order: ServiceOrder, lines: list[dict], actor=None, request=None):
-    """Baixa de stock das peças aprovadas, na oficina da OS. Não se retira mais do
-    que a quantidade aprovada: trabalho adicional exige novo orçamento (RF-SOR-11)."""
-    order = (
-        ServiceOrder.objects.select_for_update(of=("self",))
-        .select_related("workshop")
-        .get(pk=order.pk)
-    )
-    for item, quantity in _locked_part_lines(order, lines):
+    """Baixa de stock das peças aprovadas. Não se retira mais do que a quantidade
+    aprovada: trabalho adicional exige novo orçamento (RF-SOR-11)."""
+    order = ServiceOrder.objects.select_for_update(of=("self",)).get(pk=order.pk)
+    pairs = _locked_part_lines(order, lines)
+    # Peças bloqueadas numa só consulta, por pk (duas OS com as mesmas peças não
+    # entram em deadlock); a configuração da oficina lê-se no máximo uma vez.
+    parts = inventory.lock_parts(item.part_id for item, _ in pairs)
+    batch = inventory.MovementBatch()
+    for item, quantity in pairs:
         remaining = item.quantity - item.issued_quantity
         if quantity > remaining:
             raise DomainError(
@@ -492,14 +480,15 @@ def issue_parts(*, order: ServiceOrder, lines: list[dict], actor=None, request=N
                 details={"item": str(item.id), "remaining": str(remaining)},
             )
         inventory.issue_stock(
-            part=item.part,
-            workshop=order.workshop,
+            part=parts[item.part_id],
             quantity=quantity,
             reference_id=item.id,
             actor=actor,
+            batch=batch,
         )
         item.issued_quantity += quantity
-        item.save(update_fields=["issued_quantity", "updated_at"])
+    batch.save()
+    _save_issued(item for item, _ in pairs)
     _audit_parts("service_order.parts_issued", order, lines, request)
     return order
 
@@ -509,41 +498,58 @@ def return_parts(
     *, order: ServiceOrder, lines: list[dict], reason: str = "", actor=None, request=None
 ):
     """Devolução ao stock de peças não aplicadas, ao custo a que saíram."""
-    order = (
-        ServiceOrder.objects.select_for_update(of=("self",))
-        .select_related("workshop")
-        .get(pk=order.pk)
-    )
-    for item, quantity in _locked_part_lines(order, lines):
+    order = ServiceOrder.objects.select_for_update(of=("self",)).get(pk=order.pk)
+    pairs = _locked_part_lines(order, lines)
+    parts = inventory.lock_parts(item.part_id for item, _ in pairs)
+    last_costs = _last_issue_costs([item.id for item, _ in pairs])
+    batch = inventory.MovementBatch()
+    for item, quantity in pairs:
         if quantity > item.issued_quantity:
             raise DomainError(
                 f"«{item.description}»: só foram aplicadas {_qty(item.issued_quantity)}.",
                 code="PART_QUANTITY_EXCEEDED",
                 details={"item": str(item.id), "issued": str(item.issued_quantity)},
             )
-        last_issue = (
-            StockMovement.objects.filter(
-                tenant=order.tenant,
-                reference_type=ReferenceType.SERVICE_ORDER_ITEM,
-                reference_id=item.id,
-                movement_type=MovementType.SAIDA,
-            )
-            .order_by("-created_at")
-            .first()
-        )
+        part = parts[item.part_id]
         inventory.return_stock(
-            part=item.part,
-            workshop=order.workshop,
+            part=part,
             quantity=quantity,
-            unit_cost=last_issue.unit_cost if last_issue else item.part.average_cost,
+            unit_cost=last_costs.get(item.id, part.average_cost),
             reference_id=item.id,
             reason=reason.strip() or f"Devolução da OS {order.number}",
             actor=actor,
+            batch=batch,
         )
         item.issued_quantity -= quantity
-        item.save(update_fields=["issued_quantity", "updated_at"])
+    batch.save()
+    _save_issued(item for item, _ in pairs)
     _audit_parts("service_order.parts_returned", order, lines, request)
     return order
+
+
+def _last_issue_costs(item_ids: list) -> dict:
+    """Custo unitário da última saída de cada linha da OS, numa só consulta."""
+    costs: dict = {}
+    rows = (
+        StockMovement.objects.filter(
+            reference_type=ReferenceType.SERVICE_ORDER_ITEM,
+            reference_id__in=item_ids,
+            movement_type=MovementType.SAIDA,
+        )
+        .order_by("reference_id", "-created_at")
+        .values_list("reference_id", "unit_cost")
+    )
+    for reference_id, unit_cost in rows:
+        costs.setdefault(reference_id, unit_cost)  # a primeira de cada linha é a mais recente
+    return costs
+
+
+def _save_issued(items) -> None:
+    items = list(items)
+    now = timezone.now()
+    for item in items:
+        item.updated_at = now  # bulk_update não aplica auto_now
+    ServiceOrderItem.objects.bulk_update(items, ["issued_quantity", "updated_at"])
 
 
 def _recompute_order_totals(order: ServiceOrder) -> None:
@@ -557,7 +563,6 @@ def _copy_quote_items(quote: Quote, order: ServiceOrder) -> None:
     ServiceOrderItem.objects.bulk_create(
         [
             ServiceOrderItem(
-                tenant=order.tenant,
                 service_order=order,
                 quote_item=item,
                 item_type=item.item_type,
@@ -591,19 +596,16 @@ def _ensure_editable_quote(quote: Quote) -> None:
 
 
 def _replace_quote_items(quote: Quote, items: list[dict]) -> None:
-    lines = _build_lines(quote.tenant, items)
+    lines = _build_lines(items)
     quote.items.all().delete()
-    created = QuoteItem.objects.bulk_create(
-        [QuoteItem(tenant=quote.tenant, quote=quote, **line) for line in lines]
-    )
+    created = QuoteItem.objects.bulk_create([QuoteItem(quote=quote, **line) for line in lines])
     _apply_totals(quote, created)
     quote.save()
 
 
 @transaction.atomic
-def create_quote(*, membership: Membership, actor=None, request=None, items=None, **data) -> Quote:
-    tenant = membership.tenant
-    values = {key: data.get(key) for key in ("workshop", "customer", "vehicle")}
+def create_quote(*, actor=None, request=None, items=None, **data) -> Quote:
+    values = {key: data.get(key) for key in ("customer", "vehicle")}
     order = data.get("service_order")
     diagnostic = data.get("diagnostic")
     if order is not None:
@@ -617,12 +619,10 @@ def create_quote(*, membership: Membership, actor=None, request=None, items=None
     elif diagnostic is not None:
         _fill(values, diagnostic)
         order = getattr(diagnostic, "service_order", None)
-    _validate_parties(membership, values)
-    settings = tenant.settings
-    validity = settings.quote_validity_days or DEFAULT_QUOTE_VALIDITY_DAYS
+    _validate_parties(values)
+    validity = Oficina.get().quote_validity_days or DEFAULT_QUOTE_VALIDITY_DAYS
     quote = Quote.objects.create(
-        tenant=tenant,
-        number=next_document_number(workshop=values["workshop"], doc_type="ORC", prefix="ORC-"),
+        number=next_document_number(doc_type="ORC", prefix="ORC"),
         diagnostic=diagnostic,
         service_order=order,
         valid_until=data.get("valid_until") or timezone.localdate() + timedelta(days=validity),
@@ -631,7 +631,7 @@ def create_quote(*, membership: Membership, actor=None, request=None, items=None
         **values,
     )
     _replace_quote_items(quote, items or [])
-    audit("quote.created", request=request, tenant=tenant, entity=quote)
+    audit("quote.created", request=request, entity=quote)
     return quote
 
 
@@ -653,7 +653,6 @@ def update_quote(*, quote: Quote, request=None, items=None, **data) -> Quote:
     audit(
         "quote.changed",
         request=request,
-        tenant=quote.tenant,
         entity=quote,
         changes={"revision": quote.revision},
     )
@@ -693,7 +692,7 @@ def send_quote(*, quote: Quote, actor=None, request=None) -> Quote:
         _set_status(
             order, OrderStatus.AGUARDANDO_APROVACAO, actor=actor, reason=reason, request=request
         )
-    audit("quote.sent", request=request, tenant=quote.tenant, entity=quote)
+    audit("quote.sent", request=request, entity=quote)
     return quote
 
 
@@ -760,7 +759,6 @@ def _record_decision(*, quote, approve, channel, decided_by_name, reason, actor,
     audit(
         "quote.approved" if approve else "quote.rejected",
         request=request,
-        tenant=quote.tenant,
         entity=quote,
         changes={"channel": channel, "by": quote.decided_by_name},
     )
@@ -779,7 +777,6 @@ def _free_diagnostic(quote: Quote):
 def create_order_from_quote(
     *,
     quote: Quote,
-    membership: Membership,
     mileage_in: int | None = None,
     actor=None,
     request=None,
@@ -791,11 +788,9 @@ def create_order_from_quote(
     if quote.service_order_id:
         raise DomainError("Este orçamento já tem OS.", code="QUOTE_ALREADY_HAS_ORDER")
     order = create_order(
-        membership=membership,
         actor=actor,
         request=request,
         mileage_in=mileage_in,
-        workshop=quote.workshop,
         customer=quote.customer,
         vehicle=quote.vehicle,
         diagnostic=_free_diagnostic(quote),
@@ -826,9 +821,9 @@ _TASK_ORDER_STATES = (
 )
 
 
-def _validate_mechanic(order: ServiceOrder, mechanic) -> None:
-    if mechanic.workshop_id != order.workshop_id or not mechanic.is_active:
-        raise _field_error("mechanic", "O mecânico tem de estar activo nesta oficina.")
+def _validate_mechanic(mechanic) -> None:
+    if not mechanic.is_active:
+        raise _field_error("mechanic", "O mecânico tem de estar activo.")
 
 
 def create_task(*, order: ServiceOrder, mechanic, title: str, request=None, **data):
@@ -836,16 +831,15 @@ def create_task(*, order: ServiceOrder, mechanic, title: str, request=None, **da
         raise DomainError(
             "Só se atribuem tarefas a OS aprovadas ou em execução.", code="ORDER_NOT_APPROVED"
         )
-    _validate_mechanic(order, mechanic)
+    _validate_mechanic(mechanic)
     task = ServiceOrderTask.objects.create(
-        tenant=order.tenant,
         service_order=order,
         mechanic=mechanic,
         title=title.strip(),
         service_item=data.get("service_item"),
         estimated_hours=data.get("estimated_hours"),
     )
-    audit("task.created", request=request, tenant=order.tenant, entity=task)
+    audit("task.created", request=request, entity=task)
     return task
 
 
@@ -855,13 +849,13 @@ def update_task(*, task: ServiceOrderTask, request=None, **data):
     if "mechanic" in data and data["mechanic"] != task.mechanic:
         if task.status != TaskStatus.PENDENTE:
             raise DomainError("Só se reatribuem tarefas pendentes.", code="TASK_LOCKED")
-        _validate_mechanic(task.service_order, data["mechanic"])
+        _validate_mechanic(data["mechanic"])
         task.mechanic = data["mechanic"]
     for key in ("title", "estimated_hours", "notes"):
         if key in data:
             setattr(task, key, data[key].strip() if isinstance(data[key], str) else data[key])
     task.save()
-    audit("task.changed", request=request, tenant=task.tenant, entity=task)
+    audit("task.changed", request=request, entity=task)
     return task
 
 
@@ -870,12 +864,15 @@ def delete_task(*, task: ServiceOrderTask, request=None) -> None:
         raise DomainError(
             "Só se removem tarefas pendentes sem tempo registado.", code="TASK_LOCKED"
         )
-    audit("task.deleted", request=request, tenant=task.tenant, entity=task)
+    audit("task.deleted", request=request, entity=task)
     task.delete()
 
 
-def _ensure_own_task(task: ServiceOrderTask, membership: Membership) -> None:
-    if membership.role == Role.MECHANIC and task.mechanic.user_id != membership.user_id:
+def _ensure_own_task(task: ServiceOrderTask, user: User) -> None:
+    if user.role != Role.MECHANIC:
+        return
+    mechanic = mechanic_for_user(user)
+    if mechanic is None or task.mechanic_id != mechanic.id:
         raise DomainError(
             "Só pode registar trabalho nas suas tarefas.",
             code="PERMISSION_DENIED",
@@ -890,14 +887,14 @@ def _stop_clock(task: ServiceOrderTask, now) -> None:
 
 
 @transaction.atomic
-def work_on_task(*, task: ServiceOrderTask, action: str, membership: Membership, request=None):
+def work_on_task(*, task: ServiceOrderTask, action: str, user: User, request=None):
     """start / pause / complete com contagem de tempo (UC-10)."""
     task = (
         ServiceOrderTask.objects.select_for_update(of=("self",))
         .select_related("service_order", "mechanic")
         .get(pk=task.pk)
     )
-    _ensure_own_task(task, membership)
+    _ensure_own_task(task, user)
     now = timezone.now()
     if action == "start":
         if task.service_order.status != OrderStatus.EM_EXECUCAO:
@@ -929,17 +926,25 @@ def work_on_task(*, task: ServiceOrderTask, action: str, membership: Membership,
     else:  # pragma: no cover - validado no serializer
         raise ValueError(action)
     task.save()
-    audit(f"task.{action}", request=request, tenant=task.tenant, entity=task)
+    audit(f"task.{action}", request=request, entity=task)
     return task
 
 
-def worked_hours(task: ServiceOrderTask) -> Decimal:
+def _worked_seconds(task: ServiceOrderTask, now=None) -> int:
+    """Tempo das sessões terminadas mais a sessão em curso (relógio a correr)."""
     seconds = task.worked_seconds
     if task.running_since:
-        seconds += int((timezone.now() - task.running_since).total_seconds())
-    return money(Decimal(seconds) / Decimal(3600))
+        seconds += int(((now or timezone.now()) - task.running_since).total_seconds())
+    return seconds
+
+
+def worked_hours(task: ServiceOrderTask) -> Decimal:
+    return money(Decimal(_worked_seconds(task)) / Decimal(3600))
 
 
 def order_worked_hours(order: ServiceOrder) -> Decimal:
-    seconds = order.tasks.aggregate(total=Sum("worked_seconds"))["total"] or 0
+    """Soma das tarefas da OS (incluindo relógios em curso), a partir de
+    `order.tasks.all()` — sem consulta extra quando as tarefas vêm prefetchadas."""
+    now = timezone.now()
+    seconds = sum(_worked_seconds(task, now) for task in order.tasks.all())
     return money(Decimal(seconds) / Decimal(3600))

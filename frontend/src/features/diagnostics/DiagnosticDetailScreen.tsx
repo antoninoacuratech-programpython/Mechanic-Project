@@ -271,7 +271,7 @@ function DiagnosticEditor({ diagnostic }: { diagnostic: DiagnosticDetail }) {
             </Text>
             <Text style={styles.muted}>
               Entrada: {diagnostic.mileage_in.toLocaleString('pt-PT')} km · {formatDate(diagnostic.created_at)} ·{' '}
-              {diagnostic.performed_by?.full_name ?? 'técnico por atribuir'} · {diagnostic.workshop.name}
+              {diagnostic.performed_by?.full_name ?? 'técnico por atribuir'}
             </Text>
           </View>
           <View style={styles.headerActions}>

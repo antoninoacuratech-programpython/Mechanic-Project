@@ -1,7 +1,6 @@
 import factory
 
-from apps.inventory.models import Part, PartCategory, StockCount, StockLevel, Tool
-from apps.workshops.tests.factories import WorkshopFactory
+from apps.inventory.models import Part, PartCategory, StockCount, Tool
 
 
 class PartCategoryFactory(factory.django.DjangoModelFactory):
@@ -12,7 +11,7 @@ class PartCategoryFactory(factory.django.DjangoModelFactory):
 
 
 class PartFactory(factory.django.DjangoModelFactory):
-    """Requer `tenant=`."""
+    """Peça sem stock: o stock entra por `services.receive_stock` (movimentos)."""
 
     class Meta:
         model = Part
@@ -22,28 +21,14 @@ class PartFactory(factory.django.DjangoModelFactory):
     sale_price = 5000
 
 
-class StockLevelFactory(factory.django.DjangoModelFactory):
-    """Só a cache (sem movimentos): para isolamento e listagens."""
-
-    class Meta:
-        model = StockLevel
-
-    part = factory.SubFactory(PartFactory, tenant=factory.SelfAttribute("..tenant"))
-    workshop = factory.SubFactory(WorkshopFactory, tenant=factory.SelfAttribute("..tenant"))
-    quantity = 0
-
-
 class StockCountFactory(factory.django.DjangoModelFactory):
     class Meta:
         model = StockCount
-
-    workshop = factory.SubFactory(WorkshopFactory, tenant=factory.SelfAttribute("..tenant"))
 
 
 class ToolFactory(factory.django.DjangoModelFactory):
     class Meta:
         model = Tool
 
-    workshop = factory.SubFactory(WorkshopFactory, tenant=factory.SelfAttribute("..tenant"))
     code = factory.Sequence(lambda n: f"F{n:04d}")
     name = factory.Sequence(lambda n: f"Ferramenta {n}")

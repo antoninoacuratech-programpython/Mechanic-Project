@@ -9,7 +9,7 @@ from rest_framework.decorators import action
 from rest_framework.request import Request
 from rest_framework.response import Response
 
-from apps.accounts.viewsets import TenantScopedViewSet
+from apps.accounts.viewsets import ScopedViewSet
 
 from . import selectors, services
 from .models import Customer, CustomerContact
@@ -24,10 +24,10 @@ from .serializers import (
 
 TAG = "Clientes"
 _VIEW = "Permissão: customers.view (toda a equipa)."
-_MANAGE = "Permissão: customers.manage (Proprietário, Administrador, Gerente, Recepcionista)."
+_MANAGE = "Permissão: customers.manage (Administrador, Recepcionista)."
 _ERRORS = {
-    403: OpenApiResponse(description="PERMISSION_DENIED | TENANT_REQUIRED"),
-    404: OpenApiResponse(description="NOT_FOUND (inclui clientes de outras empresas)"),
+    403: OpenApiResponse(description="PERMISSION_DENIED"),
+    404: OpenApiResponse(description="NOT_FOUND"),
 }
 
 
@@ -47,7 +47,7 @@ _ERRORS = {
         responses={200: CustomerDetailSerializer, **_ERRORS},
     ),
 )
-class CustomerViewSet(mixins.ListModelMixin, mixins.RetrieveModelMixin, TenantScopedViewSet):
+class CustomerViewSet(mixins.ListModelMixin, mixins.RetrieveModelMixin, ScopedViewSet):
     serializer_class = CustomerSerializer
     # Sem search_fields: o SearchFilter genérico não actua; a pesquisa (com
     # normalização de telefone, NIF e matrícula) é feita em scoped_queryset.
@@ -62,14 +62,14 @@ class CustomerViewSet(mixins.ListModelMixin, mixins.RetrieveModelMixin, TenantSc
         "activate": "customers.deactivate",
     }
 
-    def scoped_queryset(self, tenant, membership):
-        queryset = selectors.customers_for_tenant(tenant)
+    def scoped_queryset(self, user):
+        queryset = selectors.customers_with_vehicle_count()
         if self.action == "retrieve":
             queryset = queryset.prefetch_related("contacts")
         term = self.request.query_params.get("search", "")
         if term:
             # Subconsulta: a pesquisa por matrícula faz join com veículos sem duplicar linhas.
-            matching = Customer.objects.filter(tenant=tenant).filter(selectors.search_filter(term))
+            matching = Customer.objects.filter(selectors.search_filter(term))
             queryset = queryset.filter(id__in=matching.values("id"))
         active = self.request.query_params.get("is_active")
         if active in ("true", "false"):
@@ -93,7 +93,7 @@ class CustomerViewSet(mixins.ListModelMixin, mixins.RetrieveModelMixin, TenantSc
         data = CustomerWriteSerializer(data=request.data)
         data.is_valid(raise_exception=True)
         customer = services.create_customer(
-            tenant=self.tenant, actor=request.user, request=request, **data.validated_data
+            actor=request.user, request=request, **data.validated_data
         )
         return Response(CustomerSerializer(customer).data, status=status.HTTP_201_CREATED)
 
@@ -115,7 +115,7 @@ class CustomerViewSet(mixins.ListModelMixin, mixins.RetrieveModelMixin, TenantSc
     @extend_schema(
         tags=[TAG],
         summary="Desactivar cliente",
-        description="Permissão: customers.deactivate (Proprietário, Administrador, Gerente).",
+        description="Permissão: customers.deactivate (Administrador).",
         request=None,
         responses={200: CustomerSerializer, **_ERRORS},
     )
@@ -150,7 +150,7 @@ class CustomerViewSet(mixins.ListModelMixin, mixins.RetrieveModelMixin, TenantSc
     ),
     retrieve=extend_schema(tags=[TAG], summary="Detalhe de contacto", description=_VIEW),
 )
-class CustomerContactViewSet(mixins.ListModelMixin, mixins.RetrieveModelMixin, TenantScopedViewSet):
+class CustomerContactViewSet(mixins.ListModelMixin, mixins.RetrieveModelMixin, ScopedViewSet):
     serializer_class = CustomerContactSerializer
     permission_map = {
         "list": "customers.view",
@@ -160,8 +160,8 @@ class CustomerContactViewSet(mixins.ListModelMixin, mixins.RetrieveModelMixin, T
         "destroy": "customers.manage",
     }
 
-    def scoped_queryset(self, tenant, membership):
-        queryset = CustomerContact.objects.filter(tenant=tenant)
+    def scoped_queryset(self, user):
+        queryset = CustomerContact.objects.all()
         customer = self.request.query_params.get("customer")
         if customer:
             queryset = queryset.filter(customer_id=customer)
@@ -170,9 +170,7 @@ class CustomerContactViewSet(mixins.ListModelMixin, mixins.RetrieveModelMixin, T
     @extend_schema(
         tags=[TAG],
         summary="Adicionar contacto",
-        description=(
-            f"{_MANAGE} `customer` tem de ser um cliente da empresa activa (400 caso contrário)."
-        ),
+        description=f"{_MANAGE} `customer` tem de ser um cliente existente (400 caso contrário).",
         request=ContactWriteSerializer,
         responses={201: CustomerContactSerializer, **_ERRORS},
     )

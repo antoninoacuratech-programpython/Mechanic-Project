@@ -12,31 +12,17 @@ export const endpoints = {
     refresh: '/api/v1/auth/refresh/',
     logout: '/api/v1/auth/logout/',
     me: '/api/v1/auth/me/',
-    selectTenant: '/api/v1/auth/select-tenant/',
     passwordForgot: '/api/v1/auth/password/forgot/',
     passwordReset: '/api/v1/auth/password/reset/',
     passwordChange: '/api/v1/auth/password/change/',
-    invitationPreview: '/api/v1/auth/invitations/preview/',
-    invitationAccept: '/api/v1/auth/invitations/accept/',
   },
-  company: {
-    detail: '/api/v1/tenant/',
-    subscription: '/api/v1/tenant/subscription/',
-  },
-  workshops: {
-    list: '/api/v1/workshops/',
-    detail: (id: string) => `/api/v1/workshops/${id}/`,
-    activate: (id: string) => `/api/v1/workshops/${id}/activate/`,
-    deactivate: (id: string) => `/api/v1/workshops/${id}/deactivate/`,
-  },
+  oficina: '/api/v1/oficina/',
+  panel: (panel: 'admin' | 'reception' | 'mechanic') => `/api/v1/painel/${panel}/`,
   team: {
     members: '/api/v1/users/',
     member: (id: string) => `/api/v1/users/${id}/`,
     activate: (id: string) => `/api/v1/users/${id}/activate/`,
     deactivate: (id: string) => `/api/v1/users/${id}/deactivate/`,
-    memberWorkshops: (id: string) => `/api/v1/users/${id}/workshops/`,
-    invitations: '/api/v1/invitations/',
-    revokeInvitation: (id: string) => `/api/v1/invitations/${id}/revoke/`,
   },
   customers: {
     list: '/api/v1/customers/',
@@ -84,14 +70,14 @@ export const endpoints = {
     items: '/api/v1/service-items/',
     item: (id: string) => `/api/v1/service-items/${id}/`,
     categories: '/api/v1/service-categories/',
+    category: (id: string) => `/api/v1/service-categories/${id}/`,
   },
   inventory: {
     categories: '/api/v1/part-categories/',
     category: (id: string) => `/api/v1/part-categories/${id}/`,
     parts: '/api/v1/parts/',
     part: (id: string) => `/api/v1/parts/${id}/`,
-    partAction: (id: string, action: 'receive' | 'adjust' | 'transfer' | 'level') => `/api/v1/parts/${id}/${action}/`,
-    levels: '/api/v1/stock-levels/',
+    partAction: (id: string, action: 'receive' | 'adjust') => `/api/v1/parts/${id}/${action}/`,
     movements: '/api/v1/stock-movements/',
     reverse: (id: string) => `/api/v1/stock-movements/${id}/reverse/`,
     counts: '/api/v1/stock-counts/',
@@ -119,16 +105,4 @@ export const endpoints = {
     detail: (id: string) => `/api/v1/tasks/${id}/`,
     action: (id: string, action: 'start' | 'pause' | 'complete') => `/api/v1/tasks/${id}/${action}/`,
   },
-  platform: {
-    plans: '/api/v1/platform/plans/',
-    plan: (id: string) => `/api/v1/platform/plans/${id}/`,
-    tenants: '/api/v1/platform/tenants/',
-    tenant: (id: string) => `/api/v1/platform/tenants/${id}/`,
-    tenantUsage: (id: string) => `/api/v1/platform/tenants/${id}/usage/`,
-    tenantAction: (id: string, action: PlatformTenantAction) =>
-      `/api/v1/platform/tenants/${id}/${action}/`,
-    inviteOwner: (id: string) => `/api/v1/platform/tenants/${id}/invite-owner/`,
-  },
 } as const;
-
-export type PlatformTenantAction = 'activate' | 'suspend' | 'reactivate' | 'cancel' | 'change-plan';

@@ -72,7 +72,7 @@ function CountBody({ count }: { count: StockCountDetail }) {
     if (!(await save())) return;
     try {
       await close.mutateAsync();
-      notify('Contagem fechada; as diferenças geraram ajustes de stock.');
+      notify('Contagem fechada; as diferenças geraram ajustes de estoque.');
       setConfirming(false);
     } catch (err) {
       notifyError(err);
@@ -82,8 +82,8 @@ function CountBody({ count }: { count: StockCountDetail }) {
   return (
     <>
       <PageHeader
-        title={`Contagem · ${count.workshop.name}`}
-        subtitle={`Aberta em ${formatDateTime(count.created_at)}`}
+        title="Contagem de inventário"
+        subtitle={`Aberta em ${formatDateTime(count.created_at)}${count.notes ? ` · ${count.notes}` : ''}`}
         actions={
           editable ? (
             <View style={styles.actions}>
@@ -154,7 +154,7 @@ function CountBody({ count }: { count: StockCountDetail }) {
       <ConfirmDialog
         visible={confirming}
         title="Fechar contagem"
-        message="As alterações por guardar são gravadas e o stock das peças contadas passa a ser igual ao contado; as não contadas ficam como estão. Uma contagem fechada não se reabre."
+        message="As alterações por guardar são gravadas e o estoque das peças contadas passa a ser igual ao contado; as não contadas ficam como estão. Uma contagem fechada não se reabre."
         confirmLabel="Fechar e ajustar"
         loading={record.isPending || close.isPending}
         onConfirm={() => void finish()}

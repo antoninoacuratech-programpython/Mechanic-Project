@@ -6,18 +6,14 @@ import pytest
 from django.db import transaction
 from django.urls import reverse
 
-from apps.accounts import services as account_services
 from apps.accounts.models import Role
-from apps.accounts.tests.factories import UserFactory
 from apps.customers.tests.factories import CustomerFactory
 from apps.inventory import services as inventory
-from apps.inventory.models import MovementType, ReferenceType, StockLevel, StockMovement
+from apps.inventory.models import MovementType, ReferenceType, StockMovement
 from apps.inventory.tests.factories import PartFactory
 from apps.mechanics.tests.factories import MechanicFactory
 from apps.service_orders.models import ServiceOrderItem
-from apps.tenants.tests.factories import TenantFactory
 from apps.vehicles.tests.factories import VehicleFactory
-from apps.workshops.tests.factories import WorkshopFactory
 
 pytestmark = pytest.mark.django_db
 
@@ -35,37 +31,18 @@ def url(kind, pk, name="detail"):
 
 
 @pytest.fixture
-def company():
-    tenant = TenantFactory()
-    tenant.settings.default_vat_rate = Decimal("14.00")
-    tenant.settings.save()
-    return tenant
-
-
-@pytest.fixture
-def setup(company):
-    workshop = WorkshopFactory(tenant=company, code="TAL")
-    customer = CustomerFactory(tenant=company)
-    vehicle = VehicleFactory(tenant=company, customer=customer, current_mileage=10_000)
-    part = PartFactory(tenant=company, name="Filtro de óleo", sale_price=5500)
+def setup(oficina):
+    customer = CustomerFactory()
+    vehicle = VehicleFactory(customer=customer, current_mileage=10_000)
+    part = PartFactory(name="Filtro de óleo", sale_price=5500)
     with transaction.atomic():
-        inventory.receive_stock(part=part, workshop=workshop, quantity=10, unit_cost=3000)
-    return {"workshop": workshop, "customer": customer, "vehicle": vehicle, "part": part}
-
-
-@pytest.fixture
-def as_role(company, client_for):
-    def make(role, user=None):
-        membership = account_services.add_membership(
-            tenant=company, user=user or UserFactory(), role=role, all_workshops=True
-        )
-        return client_for(membership.user, membership)
-
-    return make
+        inventory.receive_stock(part=part, quantity=10, unit_cost=3000)
+    return {"customer": customer, "vehicle": vehicle, "part": part}
 
 
 def stock(setup):
-    return StockLevel.objects.get(part=setup["part"], workshop=setup["workshop"]).quantity
+    setup["part"].refresh_from_db()
+    return setup["part"].quantity
 
 
 def approved_order(client, setup, quantity="3"):
@@ -73,7 +50,6 @@ def approved_order(client, setup, quantity="3"):
     order = client.post(
         ORDERS,
         {
-            "workshop": str(setup["workshop"].pk),
             "customer": str(setup["customer"].pk),
             "vehicle": str(setup["vehicle"].pk),
             "mileage_in": 10_100,
@@ -97,7 +73,7 @@ def approved_order(client, setup, quantity="3"):
 
 
 def test_part_fills_description_and_sale_price(as_role, setup):
-    client = as_role(Role.OWNER)
+    client = as_role(Role.ADMIN)
     detail, line = approved_order(client, setup)
     assert line["description"] == "Filtro de óleo"
     assert line["unit_price"] == "5500.00"
@@ -107,11 +83,10 @@ def test_part_fills_description_and_sale_price(as_role, setup):
 
 
 def test_part_only_on_part_lines(as_role, setup):
-    client = as_role(Role.OWNER)
+    client = as_role(Role.ADMIN)
     response = client.post(
         QUOTES,
         {
-            "workshop": str(setup["workshop"].pk),
             "customer": str(setup["customer"].pk),
             "vehicle": str(setup["vehicle"].pk),
             "items": [{"item_type": "LABOUR", "part": str(setup["part"].pk), "unit_price": "1"}],
@@ -121,7 +96,7 @@ def test_part_only_on_part_lines(as_role, setup):
 
 
 def test_issue_and_return_parts_move_stock(as_role, setup):
-    client = as_role(Role.OWNER)
+    client = as_role(Role.ADMIN)
     detail, line = approved_order(client, setup)
     issue = url("order", detail["id"], "issue-parts")
 
@@ -156,7 +131,7 @@ def test_issue_and_return_parts_move_stock(as_role, setup):
 
 
 def test_insufficient_stock_is_refused_without_changes(as_role, setup):
-    client = as_role(Role.OWNER)
+    client = as_role(Role.ADMIN)
     detail, line = approved_order(client, setup, quantity="12")
     response = client.post(
         url("order", detail["id"], "issue-parts"),
@@ -168,7 +143,7 @@ def test_insufficient_stock_is_refused_without_changes(as_role, setup):
 
 
 def test_labour_line_cannot_be_issued(as_role, setup):
-    client = as_role(Role.OWNER)
+    client = as_role(Role.ADMIN)
     detail, _ = approved_order(client, setup)
     labour = next(i for i in detail["items"] if i["item_type"] == "LABOUR")
     response = client.post(
@@ -179,7 +154,7 @@ def test_labour_line_cannot_be_issued(as_role, setup):
 
 
 def test_cancel_blocked_while_parts_are_issued(as_role, setup):
-    client = as_role(Role.OWNER)
+    client = as_role(Role.ADMIN)
     detail, line = approved_order(client, setup)
     client.post(
         url("order", detail["id"], "issue-parts"),
@@ -198,11 +173,10 @@ def test_cancel_blocked_while_parts_are_issued(as_role, setup):
 
 
 def test_parts_only_while_order_in_progress(as_role, setup):
-    client = as_role(Role.OWNER)
+    client = as_role(Role.ADMIN)
     order = client.post(
         ORDERS,
         {
-            "workshop": str(setup["workshop"].pk),
             "customer": str(setup["customer"].pk),
             "vehicle": str(setup["vehicle"].pk),
             "mileage_in": 10_100,
@@ -215,27 +189,40 @@ def test_parts_only_while_order_in_progress(as_role, setup):
     assert code(response) == "ORDER_NOT_IN_PROGRESS"
 
 
-def test_mechanic_issues_parts_on_own_order_but_reception_cannot(as_role, company, setup):
-    owner = as_role(Role.OWNER)
-    detail, line = approved_order(owner, setup)
-    mechanic_user = UserFactory()
-    mechanic = MechanicFactory(tenant=company, workshop=setup["workshop"], user=mechanic_user)
-    owner.post(
+def test_mechanic_issues_parts_only_on_own_order(as_role, mechanic_user, setup):
+    admin = as_role(Role.ADMIN)
+    mine, mine_line = approved_order(admin, setup)
+    other, other_line = approved_order(admin, setup)
+    admin.post(
         TASKS,
-        {"service_order": detail["id"], "mechanic": str(mechanic.pk), "title": "Mudar filtro"},
+        {
+            "service_order": mine["id"],
+            "mechanic": str(mechanic_user.mechanic_profile.pk),
+            "title": "Mudar filtro",
+        },
     )
-    body = {"lines": [{"item": line["id"], "quantity": "1"}]}
+    admin.post(
+        TASKS,
+        {"service_order": other["id"], "mechanic": str(MechanicFactory().pk), "title": "Outro"},
+    )
+    mechanic = as_role(Role.MECHANIC)
 
-    reception = as_role(Role.RECEPTIONIST)
-    assert reception.post(url("order", detail["id"], "issue-parts"), body).status_code == 403
+    allowed = mechanic.post(
+        url("order", mine["id"], "issue-parts"),
+        {"lines": [{"item": mine_line["id"], "quantity": "1"}]},
+    )
+    hidden = mechanic.post(
+        url("order", other["id"], "issue-parts"),
+        {"lines": [{"item": other_line["id"], "quantity": "1"}]},
+    )
 
-    as_mechanic = as_role(Role.MECHANIC, user=mechanic_user)
-    assert as_mechanic.post(url("order", detail["id"], "issue-parts"), body).status_code == 200
+    assert allowed.status_code == 200
+    assert hidden.status_code == 404
     assert stock(setup) == Decimal("9")
 
 
 def test_order_part_movements_are_corrected_in_the_order(as_role, setup):
-    client = as_role(Role.OWNER)
+    client = as_role(Role.ADMIN)
     detail, line = approved_order(client, setup)
     client.post(
         url("order", detail["id"], "issue-parts"),

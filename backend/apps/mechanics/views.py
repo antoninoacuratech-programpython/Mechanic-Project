@@ -1,17 +1,17 @@
-from django.db.models import Prefetch, Q
+from django.db.models import Prefetch, Q, Subquery
 from drf_spectacular.utils import (
     OpenApiParameter,
     OpenApiResponse,
     extend_schema,
     extend_schema_view,
 )
-from rest_framework import mixins, serializers, status
+from rest_framework import mixins, status
 from rest_framework.decorators import action
 from rest_framework.request import Request
 from rest_framework.response import Response
 
 from apps.accounts.permissions_registry import has_permission
-from apps.accounts.viewsets import TenantScopedViewSet
+from apps.accounts.viewsets import ScopedViewSet
 
 from . import selectors, services
 from .models import Absence, Mechanic, MechanicSpecialty, Specialty
@@ -28,20 +28,20 @@ from .serializers import (
 )
 
 TAG = "Mecânicos"
-_VIEW = "Permissão: mechanics.view (toda a equipa; só oficinas acessíveis)."
-_MANAGE = "Permissão: mechanics.manage (Proprietário, Administrador, Gerente, Chefe de oficina)."
+_VIEW = "Permissão: mechanics.view (toda a equipa)."
+_MANAGE = "Permissão: mechanics.manage (Administrador)."
 _ERRORS = {
-    403: OpenApiResponse(description="PERMISSION_DENIED | TENANT_REQUIRED"),
-    404: OpenApiResponse(description="NOT_FOUND (inclui outras empresas e oficinas sem acesso)"),
+    403: OpenApiResponse(description="PERMISSION_DENIED"),
+    404: OpenApiResponse(description="NOT_FOUND"),
 }
 
 
 class _CostContextMixin:
     def get_serializer_context(self):
         context = super().get_serializer_context()
-        membership = getattr(self.request, "membership", None)
+        user = getattr(self.request, "user", None)
         context["show_cost"] = bool(
-            membership and has_permission(membership.role, "mechanics.cost")
+            user and user.is_authenticated and has_permission(user.role, "mechanics.cost")
         )
         return context
 
@@ -51,11 +51,10 @@ class _CostContextMixin:
         tags=[TAG],
         summary="Listar mecânicos",
         description=(
-            f"{_VIEW} Filtros: `search` (nome, telefone, n.º), `workshop`, `specialty`, "
-            "`is_active`. `hourly_cost` só aparece com mechanics.cost (gestão e financeiro)."
+            f"{_VIEW} Filtros: `search` (nome, telefone, n.º), `specialty`, "
+            "`is_active`. `hourly_cost` só aparece com mechanics.cost (Administrador)."
         ),
         parameters=[
-            OpenApiParameter("workshop", str, required=False),
             OpenApiParameter("specialty", str, required=False),
             OpenApiParameter("is_active", bool, required=False),
         ],
@@ -63,7 +62,7 @@ class _CostContextMixin:
     retrieve=extend_schema(tags=[TAG], summary="Detalhe de mecânico", description=_VIEW),
 )
 class MechanicViewSet(
-    _CostContextMixin, mixins.ListModelMixin, mixins.RetrieveModelMixin, TenantScopedViewSet
+    _CostContextMixin, mixins.ListModelMixin, mixins.RetrieveModelMixin, ScopedViewSet
 ):
     serializer_class = MechanicSerializer
     ordering = ["full_name"]
@@ -79,17 +78,17 @@ class MechanicViewSet(
         "activate": "mechanics.deactivate",
     }
 
-    def scoped_queryset(self, tenant, membership):
-        queryset = selectors.mechanics_for_membership(
-            tenant=tenant, membership=membership
-        ).prefetch_related(
+    def scoped_queryset(self, user):
+        queryset = selectors.mechanics_queryset().prefetch_related(
             Prefetch("skills", queryset=MechanicSpecialty.objects.select_related("specialty"))
         )
         params = self.request.query_params
-        if params.get("workshop"):
-            queryset = queryset.filter(workshop_id=params["workshop"])
         if params.get("specialty"):
-            queryset = queryset.filter(skills__specialty_id=params["specialty"])
+            # Subconsulta em vez de JOIN: não repete mecânicos (dispensa DISTINCT).
+            with_specialty = MechanicSpecialty.objects.filter(
+                specialty_id=params["specialty"]
+            ).values("mechanic_id")
+            queryset = queryset.filter(id__in=Subquery(with_specialty))
         if params.get("is_active") in ("true", "false"):
             queryset = queryset.filter(is_active=params["is_active"] == "true")
         term = (params.get("search") or "").strip()
@@ -99,7 +98,7 @@ class MechanicViewSet(
             if len(digits) >= 3:
                 query |= Q(phone__contains=digits)
             queryset = queryset.filter(query)
-        return queryset.distinct()
+        return queryset
 
     def _write_data(self, request: Request, partial=False) -> dict:
         data = MechanicWriteSerializer(
@@ -120,17 +119,15 @@ class MechanicViewSet(
         tags=[TAG],
         summary="Registar mecânico",
         description=(
-            f"{_MANAGE} `workshop` tem de ser uma oficina activa acessível. `user` (opcional) "
-            "tem de ser Mecânico ou Chefe de oficina activo; 409 MECHANIC_USER_LINKED se já "
-            "tiver perfil. 409 MECHANIC_CODE_EXISTS (n.º de funcionário repetido)."
+            f"{_MANAGE} `user` (opcional) tem de ser um utilizador activo com perfil "
+            "Mecânico; 409 MECHANIC_USER_LINKED se já tiver ficha. "
+            "409 MECHANIC_CODE_EXISTS (n.º de funcionário repetido)."
         ),
         request=MechanicWriteSerializer,
         responses={201: MechanicSerializer, **_ERRORS},
     )
     def create(self, request: Request) -> Response:
-        mechanic = services.create_mechanic(
-            membership=self.membership, request=request, **self._write_data(request)
-        )
+        mechanic = services.create_mechanic(request=request, **self._write_data(request))
         return self._respond(mechanic, status.HTTP_201_CREATED)
 
     @extend_schema(
@@ -143,7 +140,6 @@ class MechanicViewSet(
     def partial_update(self, request: Request, pk=None) -> Response:
         mechanic = services.update_mechanic(
             mechanic=self.get_object(),
-            membership=self.membership,
             request=request,
             **self._write_data(request, partial=True),
         )
@@ -151,14 +147,14 @@ class MechanicViewSet(
 
     @extend_schema(
         tags=[TAG],
-        summary="Membros que podem ser ligados a um mecânico",
-        description=f"{_MANAGE} Mecânicos e Chefes de oficina activos, ainda sem perfil.",
+        summary="Utilizadores que podem ser ligados a um mecânico",
+        description=f"{_MANAGE} Utilizadores activos com perfil Mecânico, ainda sem ficha.",
         responses={200: CandidateSerializer(many=True)},
     )
     @action(detail=False, methods=["get"])
     def candidates(self, request: Request) -> Response:
-        memberships = selectors.linkable_memberships(self.tenant)
-        return Response(CandidateSerializer(memberships, many=True).data)
+        users = selectors.linkable_users()
+        return Response(CandidateSerializer(users, many=True).data)
 
     @extend_schema(
         tags=[TAG],
@@ -194,7 +190,7 @@ class MechanicViewSet(
     @extend_schema(
         tags=[TAG],
         summary="Desactivar mecânico",
-        description="Permissão: mechanics.deactivate (Proprietário, Administrador, Gerente).",
+        description="Permissão: mechanics.deactivate (Administrador).",
         request=None,
         responses={200: MechanicSerializer, **_ERRORS},
     )
@@ -233,7 +229,7 @@ class MechanicViewSet(
     ),
     retrieve=extend_schema(tags=[TAG], summary="Detalhe de ausência", description=_VIEW),
 )
-class AbsenceViewSet(mixins.ListModelMixin, mixins.RetrieveModelMixin, TenantScopedViewSet):
+class AbsenceViewSet(mixins.ListModelMixin, mixins.RetrieveModelMixin, ScopedViewSet):
     serializer_class = AbsenceSerializer
     permission_map = {
         "list": "mechanics.view",
@@ -242,9 +238,8 @@ class AbsenceViewSet(mixins.ListModelMixin, mixins.RetrieveModelMixin, TenantSco
         "destroy": "mechanics.absences",
     }
 
-    def scoped_queryset(self, tenant, membership):
-        mechanics = selectors.mechanics_for_membership(tenant=tenant, membership=membership)
-        queryset = Absence.objects.filter(tenant=tenant, mechanic__in=mechanics)
+    def scoped_queryset(self, user):
+        queryset = Absence.objects.all()
         params = self.request.query_params
         if params.get("mechanic"):
             queryset = queryset.filter(mechanic_id=params["mechanic"])
@@ -258,7 +253,7 @@ class AbsenceViewSet(mixins.ListModelMixin, mixins.RetrieveModelMixin, TenantSco
         tags=[TAG],
         summary="Registar ausência",
         description=(
-            "Permissão: mechanics.absences (gestão e Chefe de oficina). 409 ABSENCE_OVERLAP "
+            "Permissão: mechanics.absences (Administrador). 409 ABSENCE_OVERLAP "
             "(sobreposição) ou MECHANIC_INACTIVE."
         ),
         request=AbsenceWriteSerializer,
@@ -269,10 +264,6 @@ class AbsenceViewSet(mixins.ListModelMixin, mixins.RetrieveModelMixin, TenantSco
         data.is_valid(raise_exception=True)
         values = dict(data.validated_data)
         mechanic = values.pop("mechanic")
-        # O mecânico tem de estar numa oficina acessível (não só na empresa).
-        visible = selectors.mechanics_for_membership(tenant=self.tenant, membership=self.membership)
-        if not visible.filter(pk=mechanic.pk).exists():
-            raise serializers.ValidationError({"mechanic": ["Registo não encontrado."]})
         absence = services.add_absence(
             mechanic=mechanic, actor=request.user, request=request, **values
         )
@@ -298,7 +289,7 @@ class AbsenceViewSet(mixins.ListModelMixin, mixins.RetrieveModelMixin, TenantSco
     ),
     retrieve=extend_schema(tags=[TAG], summary="Detalhe de especialidade"),
 )
-class SpecialtyViewSet(mixins.ListModelMixin, mixins.RetrieveModelMixin, TenantScopedViewSet):
+class SpecialtyViewSet(mixins.ListModelMixin, mixins.RetrieveModelMixin, ScopedViewSet):
     serializer_class = SpecialtySerializer
     ordering = ["name"]
     permission_map = {
@@ -308,8 +299,8 @@ class SpecialtyViewSet(mixins.ListModelMixin, mixins.RetrieveModelMixin, TenantS
         "partial_update": "specialties.manage",
     }
 
-    def scoped_queryset(self, tenant, membership):
-        queryset = Specialty.objects.filter(tenant=tenant)
+    def scoped_queryset(self, user):
+        queryset = Specialty.objects.all()
         if self.request.query_params.get("is_active") in ("true", "false"):
             queryset = queryset.filter(is_active=self.request.query_params["is_active"] == "true")
         return queryset
@@ -317,16 +308,14 @@ class SpecialtyViewSet(mixins.ListModelMixin, mixins.RetrieveModelMixin, TenantS
     @extend_schema(
         tags=[TAG],
         summary="Criar especialidade",
-        description="Permissão: specialties.manage (gestão). 409 SPECIALTY_EXISTS.",
+        description="Permissão: specialties.manage (Administrador). 409 SPECIALTY_EXISTS.",
         request=SpecialtyWriteSerializer,
         responses={201: SpecialtySerializer, **_ERRORS},
     )
     def create(self, request: Request) -> Response:
         data = SpecialtyWriteSerializer(data=request.data)
         data.is_valid(raise_exception=True)
-        specialty = services.create_specialty(
-            tenant=self.tenant, name=data.validated_data["name"], request=request
-        )
+        specialty = services.create_specialty(name=data.validated_data["name"], request=request)
         return Response(SpecialtySerializer(specialty).data, status=status.HTTP_201_CREATED)
 
     @extend_schema(

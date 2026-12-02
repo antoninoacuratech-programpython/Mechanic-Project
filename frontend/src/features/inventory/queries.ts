@@ -6,7 +6,6 @@ import {
   getCount,
   getPart,
   listCounts,
-  listLevels,
   listMovements,
   listPartCategories,
   listParts,
@@ -27,14 +26,13 @@ export const invKeys = {
   categories: ['inventory', 'categories'] as const,
   parts: (params: PartListParams) => ['inventory', 'parts', params] as const,
   part: (id: string) => ['inventory', 'part', id] as const,
-  levels: (params: object) => ['inventory', 'levels', params] as const,
   movements: (params: MovementListParams) => ['inventory', 'movements', params] as const,
   counts: ['inventory', 'counts'] as const,
   count: (id: string) => ['inventory', 'count', id] as const,
   tools: (params: object) => ['inventory', 'tools', params] as const,
 };
 
-/** Qualquer movimento muda peças, níveis, movimentos e contagens: invalida tudo. */
+/** Qualquer movimento muda peças, movimentos e contagens: invalida tudo. */
 function useInvalidateInventory() {
   const client = useQueryClient();
   return () => void client.invalidateQueries({ queryKey: ['inventory'] });
@@ -70,9 +68,10 @@ export function useStockAction(partId: string) {
   return useMutation({ mutationFn: (action: StockAction) => runStockAction(partId, action), onSuccess: invalidate });
 }
 
-export function useLowStock(workshop?: string) {
-  const params = { low: true, workshop };
-  return useQuery({ queryKey: invKeys.levels(params), queryFn: ({ signal }) => listLevels(params, signal) });
+/** Peças no stock mínimo ou abaixo dele (`parts/?low_stock=true`). */
+export function useLowStock() {
+  const params: PartListParams = { low_stock: true, is_active: true, page_size: 100 };
+  return useQuery({ queryKey: invKeys.parts(params), queryFn: ({ signal }) => listParts(params, signal) });
 }
 
 export function useMovements(params: MovementListParams, enabled = true) {
@@ -117,7 +116,7 @@ export function useCloseCount(id: string) {
   return useMutation({ mutationFn: () => closeCount(id), onSuccess: invalidate });
 }
 
-export function useTools(params: { workshop?: string; condition?: string } = {}) {
+export function useTools(params: { condition?: string } = {}) {
   return useQuery({ queryKey: invKeys.tools(params), queryFn: ({ signal }) => listTools(params, signal) });
 }
 

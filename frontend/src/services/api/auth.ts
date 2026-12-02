@@ -1,5 +1,5 @@
 import { CLIENT_TYPE } from '@/services/auth/refreshStorage';
-import type { InvitationPreview, Session, TokenResponse } from '@/types/api';
+import type { Session, TokenResponse } from '@/types/api';
 
 import { apiRequest } from './client';
 import { endpoints } from './endpoints';
@@ -38,13 +38,6 @@ export function getSession(): Promise<Session> {
   return apiRequest(endpoints.auth.me);
 }
 
-export function selectTenant(membershipId: string): Promise<TokenResponse> {
-  return apiRequest(endpoints.auth.selectTenant, {
-    method: 'POST',
-    body: { membership_id: membershipId },
-  });
-}
-
 export function requestPasswordReset(email: string): Promise<void> {
   return apiRequest(endpoints.auth.passwordForgot, {
     method: 'POST',
@@ -65,22 +58,5 @@ export function changePassword(currentPassword: string, newPassword: string): Pr
   return apiRequest(endpoints.auth.passwordChange, {
     method: 'POST',
     body: { current_password: currentPassword, new_password: newPassword },
-  });
-}
-
-export function previewInvitation(token: string): Promise<InvitationPreview> {
-  return apiRequest(endpoints.auth.invitationPreview, { query: { token }, skipAuth: true });
-}
-
-export function acceptInvitation(input: {
-  token: string;
-  password: string;
-  first_name?: string;
-  last_name?: string;
-}): Promise<TokenResponse> {
-  return apiRequest(endpoints.auth.invitationAccept, {
-    method: 'POST',
-    body: { ...input, client: CLIENT_TYPE },
-    skipAuth: true,
   });
 }

@@ -1,28 +1,18 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 
-import { type CompanyUpdate, getCompany, getCompanySubscription, updateCompany } from '@/services/api/company';
+import { getOficina, updateOficina } from '@/services/api/dashboard';
+import type { OficinaInput } from '@/types/api';
 
-export const companyKeys = {
-  detail: ['company'] as const,
-  subscription: ['company', 'subscription'] as const,
-};
+export const oficinaKeys = { detail: ['oficina'] as const };
 
-export function useCompany() {
-  return useQuery({ queryKey: companyKeys.detail, queryFn: ({ signal }) => getCompany(signal) });
+export function useOficina() {
+  return useQuery({ queryKey: oficinaKeys.detail, queryFn: ({ signal }) => getOficina(signal) });
 }
 
-export function useCompanySubscription(enabled = true) {
-  return useQuery({
-    queryKey: companyKeys.subscription,
-    queryFn: ({ signal }) => getCompanySubscription(signal),
-    enabled,
-  });
-}
-
-export function useUpdateCompany() {
+export function useUpdateOficina() {
   const client = useQueryClient();
   return useMutation({
-    mutationFn: (input: CompanyUpdate) => updateCompany(input),
-    onSuccess: (company) => client.setQueryData(companyKeys.detail, company),
+    mutationFn: (input: OficinaInput) => updateOficina(input),
+    onSuccess: (oficina) => client.setQueryData(oficinaKeys.detail, oficina),
   });
 }

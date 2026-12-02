@@ -1,15 +1,12 @@
-import type { StaffRole } from '@/types/api';
+import type { Role } from '@/types/api';
 
-/** Perfis da equipa, do mais alto para o mais baixo (06_SECURITY.md §5). */
-export const STAFF_ROLES: { value: StaffRole; label: string }[] = [
-  { value: 'OWNER', label: 'Proprietário' },
-  { value: 'ADMIN', label: 'Administrador' },
-  { value: 'MANAGER', label: 'Gerente' },
-  { value: 'WORKSHOP_CHIEF', label: 'Chefe de oficina' },
-  { value: 'FINANCE', label: 'Financeiro' },
-  { value: 'RECEPTIONIST', label: 'Recepcionista' },
-  { value: 'MECHANIC', label: 'Mecânico' },
+/** Perfis da oficina (ADR-0019). */
+export const ROLES: { value: Role; label: string; description: string }[] = [
+  { value: 'ADMIN', label: 'Administrador', description: 'Acesso total: cadastros, equipa, produtos e dados da oficina.' },
+  { value: 'RECEPTIONIST', label: 'Recepcionista', description: 'Clientes, veículos, orçamentos, serviços e entregas.' },
+  { value: 'MECHANIC', label: 'Mecânico', description: 'Os seus orçamentos, serviços e diagnósticos.' },
 ];
 
-/** Perfis que, por omissão, vêem todas as oficinas (o backend aplica a mesma regra). */
-export const COMPANY_WIDE_ROLES: StaffRole[] = ['OWNER', 'ADMIN'];
+export const ROLE_LABEL: Record<Role, string> = Object.fromEntries(
+  ROLES.map((role) => [role.value, role.label]),
+) as Record<Role, string>;

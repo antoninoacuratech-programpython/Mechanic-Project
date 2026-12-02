@@ -1,6 +1,6 @@
 from rest_framework import serializers
 
-from apps.core.fields import TenantScopedRelatedField
+from apps.core.fields import RelatedField
 
 from .models import Customer, CustomerContact, CustomerType
 
@@ -64,7 +64,7 @@ class CustomerWriteSerializer(serializers.Serializer):
 
 
 class ContactWriteSerializer(serializers.Serializer):
-    customer = TenantScopedRelatedField(queryset=Customer.objects.all())
+    customer = RelatedField(queryset=Customer.objects.all())
     name = serializers.CharField(max_length=150)
     role = serializers.CharField(max_length=100, required=False, allow_blank=True)
     phone = serializers.CharField(max_length=30, required=False, allow_blank=True)

@@ -1,20 +1,15 @@
 from rest_framework import serializers
 
-from apps.core.fields import TenantScopedRelatedField
+from apps.core.fields import RelatedField
 from apps.customers.models import Customer
 from apps.mechanics.models import Mechanic
 from apps.vehicles.models import Vehicle
-from apps.workshops.models import Workshop
 
 from .models import TRANSITIONS, Appointment, AppointmentStatus
 
 
 class _Ref(serializers.Serializer):
     id = serializers.UUIDField()
-
-
-class AppointmentWorkshopRef(_Ref):
-    name = serializers.CharField()
 
 
 class AppointmentCustomerRef(_Ref):
@@ -33,7 +28,6 @@ class AppointmentMechanicRef(_Ref):
 
 
 class AppointmentSerializer(serializers.ModelSerializer):
-    workshop = AppointmentWorkshopRef(read_only=True)
     customer = AppointmentCustomerRef(read_only=True)
     vehicle = AppointmentVehicleRef(read_only=True)
     assigned_mechanic = AppointmentMechanicRef(read_only=True, allow_null=True)
@@ -47,7 +41,6 @@ class AppointmentSerializer(serializers.ModelSerializer):
         model = Appointment
         fields = [
             "id",
-            "workshop",
             "customer",
             "vehicle",
             "service",
@@ -73,11 +66,10 @@ class AppointmentSerializer(serializers.ModelSerializer):
 
 
 class AppointmentWriteSerializer(serializers.Serializer):
-    workshop = TenantScopedRelatedField(queryset=Workshop.objects.all())
-    customer = TenantScopedRelatedField(queryset=Customer.objects.all())
-    vehicle = TenantScopedRelatedField(queryset=Vehicle.objects.all())
+    customer = RelatedField(queryset=Customer.objects.all())
+    vehicle = RelatedField(queryset=Vehicle.objects.all())
     service = serializers.CharField(max_length=200)
-    assigned_mechanic = TenantScopedRelatedField(
+    assigned_mechanic = RelatedField(
         queryset=Mechanic.objects.all(), required=False, allow_null=True
     )
     start_at = serializers.DateTimeField()

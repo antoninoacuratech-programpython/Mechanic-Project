@@ -14,13 +14,13 @@ import { IconButton, Text } from 'react-native-paper';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { BrandLogo } from '@/components/BrandLogo';
-import { useAuth, usePermission } from '@/contexts/AuthContext';
-import { useCompanySubscription } from '@/features/company/queries';
+import { useAuth } from '@/contexts/AuthContext';
 import { fontFamily } from '@/theme/fonts';
 import { faName } from '@/theme/icons';
 import { colors, layout, radius, spacing } from '@/theme/tokens';
 
-export type NavGroup = 'Principal' | 'Cadastros' | 'Gestão';
+/** Grupo do menu (título da secção); a ordem segue a ordem dos itens. */
+export type NavGroup = string;
 
 export interface NavItem {
   href: Href;
@@ -33,12 +33,10 @@ export interface NavItem {
 
 interface AppShellProps {
   items: NavItem[];
-  /** Linha por baixo do nome (empresa e perfil). */
+  /** Linha por baixo do nome (perfil e oficina). */
   context: string;
   children: ReactNode;
 }
-
-const GROUPS: NavGroup[] = ['Principal', 'Cadastros', 'Gestão'];
 
 function NavIcon({ name, color }: { name: string; color: string }) {
   return <FontAwesome6 name={faName(name) ?? 'circle'} size={16} color={color} solid />;
@@ -49,7 +47,7 @@ function NavList({ items, collapsed, onNavigate }: { items: NavItem[]; collapsed
   const router = useRouter();
   return (
     <View style={styles.nav}>
-      {GROUPS.map((group) => {
+      {[...new Set(items.map((item) => item.group))].map((group) => {
         const groupItems = items.filter((item) => item.group === group);
         if (groupItems.length === 0) return null;
         return (
@@ -126,30 +124,6 @@ function UserBlock({ context, collapsed }: { context: string; collapsed?: boolea
   );
 }
 
-/** Cartão do plano (rodapé da sidebar): utilizadores usados do limite. */
-function PlanCard() {
-  const allowed = usePermission('subscription.view');
-  const subscription = useCompanySubscription(allowed);
-  if (!allowed || !subscription.data) return null;
-  const { plan, usage } = subscription.data;
-  const used = usage.max_users;
-  const maximum = plan.max_users;
-  const ratio = maximum ? Math.min(1, used / maximum) : 0;
-  return (
-    <View style={styles.plan}>
-      <Text style={styles.planText} numberOfLines={1}>
-        <Text style={styles.planName}>Plano {plan.name}</Text>
-        {maximum ? ` · ${used} de ${maximum} utilizadores` : ` · ${used} utilizadores`}
-      </Text>
-      {maximum ? (
-        <View style={styles.track}>
-          <View style={[styles.fill, { width: `${ratio * 100}%` }]} />
-        </View>
-      ) : null}
-    </View>
-  );
-}
-
 export function AppShell({ items, context, children }: AppShellProps) {
   const { width } = useWindowDimensions();
   const [menuOpen, setMenuOpen] = useState(false);
@@ -169,7 +143,6 @@ export function AppShell({ items, context, children }: AppShellProps) {
             <UserBlock context={context} collapsed={collapsed} />
             <View style={[styles.divider, collapsed && styles.dividerCollapsed]} />
             <NavList items={items} collapsed={collapsed} />
-            {collapsed ? null : <PlanCard />}
           </ScrollView>
         </SafeAreaView>
         <View style={styles.main}>{children}</View>
@@ -195,7 +168,6 @@ export function AppShell({ items, context, children }: AppShellProps) {
             <UserBlock context={context} />
             <View style={styles.divider} />
             <NavList items={items} onNavigate={() => setMenuOpen(false)} />
-            <PlanCard />
           </ScrollView>
         ) : null}
       </View>
@@ -262,19 +234,6 @@ const styles = StyleSheet.create({
   itemActive: { backgroundColor: colors.navy700 },
   itemLabel: { color: colors.white, fontSize: 14, fontFamily: fontFamily(400) },
   itemLabelActive: { color: colors.orange500, fontFamily: fontFamily(500), fontWeight: '500' },
-
-  plan: {
-    marginTop: spacing.xl,
-    marginHorizontal: spacing.xl,
-    backgroundColor: colors.navy700,
-    borderRadius: radius.lg,
-    padding: spacing.lg,
-    gap: spacing.sm,
-  },
-  planText: { color: colors.white, fontSize: 12, fontFamily: fontFamily(500) },
-  planName: { color: colors.orange500, fontSize: 12, fontFamily: fontFamily(600), fontWeight: '600' },
-  track: { height: 6, borderRadius: 3, backgroundColor: 'rgba(255,255,255,0.15)', overflow: 'hidden' },
-  fill: { height: 6, borderRadius: 3, backgroundColor: colors.orange500 },
 
   mobileRoot: { flex: 1, backgroundColor: colors.navy900 },
   topBar: { flexDirection: 'row', alignItems: 'center', paddingRight: spacing.lg, height: 60 },

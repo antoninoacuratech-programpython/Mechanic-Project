@@ -10,5 +10,6 @@ class UserFactory(factory.django.DjangoModelFactory):
 
     email = factory.Sequence(lambda n: f"utilizador{n}@exemplo.ao")
     first_name = "Ana"
+    role = "RECEPTIONIST"
     last_name = "Silva"
     password = factory.django.Password("palavra-passe-de-teste")

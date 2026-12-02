@@ -4,28 +4,22 @@ from apps.customers.tests.factories import CustomerFactory
 from apps.diagnostics.models import Diagnostic, DiagnosticPhoto
 from apps.files.models import StoredFile
 from apps.vehicles.tests.factories import VehicleFactory
-from apps.workshops.tests.factories import WorkshopFactory
 
 
 class DiagnosticFactory(factory.django.DjangoModelFactory):
-    """Requer `tenant=`; oficina, cliente e veículo coerentes na mesma empresa."""
+    """Cliente e veículo coerentes (o veículo pertence ao cliente)."""
 
     class Meta:
         model = Diagnostic
 
-    workshop = factory.SubFactory(WorkshopFactory, tenant=factory.SelfAttribute("..tenant"))
-    customer = factory.SubFactory(CustomerFactory, tenant=factory.SelfAttribute("..tenant"))
-    vehicle = factory.SubFactory(
-        VehicleFactory,
-        tenant=factory.SelfAttribute("..tenant"),
-        customer=factory.SelfAttribute("..customer"),
-    )
+    customer = factory.SubFactory(CustomerFactory)
+    vehicle = factory.SubFactory(VehicleFactory, customer=factory.SelfAttribute("..customer"))
     mileage_in = 50_000
     customer_complaint = "Barulho ao travar"
 
 
 class StoredFileFactory(factory.django.DjangoModelFactory):
-    """Só metadados (sem conteúdo no disco): para testes de isolamento e permissões."""
+    """Só metadados (sem conteúdo no disco): para testes de âmbito e permissões."""
 
     class Meta:
         model = StoredFile
@@ -40,5 +34,5 @@ class DiagnosticPhotoFactory(factory.django.DjangoModelFactory):
     class Meta:
         model = DiagnosticPhoto
 
-    diagnostic = factory.SubFactory(DiagnosticFactory, tenant=factory.SelfAttribute("..tenant"))
-    file = factory.SubFactory(StoredFileFactory, tenant=factory.SelfAttribute("..tenant"))
+    diagnostic = factory.SubFactory(DiagnosticFactory)
+    file = factory.SubFactory(StoredFileFactory)

@@ -1,4 +1,3 @@
-
 from dataclasses import dataclass
 from datetime import timedelta
 
@@ -8,10 +7,9 @@ from rest_framework_simplejwt.token_blacklist.models import OutstandingToken
 from rest_framework_simplejwt.tokens import AccessToken, RefreshToken
 from rest_framework_simplejwt.utils import datetime_from_epoch
 
-from .models import Membership, User
+from .models import User
 
-CLAIM_MEMBERSHIP = "mid"
-CLAIM_TOKEN_VERSION = "tv"  
+CLAIM_TOKEN_VERSION = "tv"  # noqa: S105 — nome de um claim, não um segredo
 CLAIM_CLIENT = "cl"
 
 
@@ -31,10 +29,9 @@ class IssuedTokens:
         return int(self.refresh["exp"]) - int(self.refresh["iat"])
 
 
-def issue_tokens(user: User, membership: Membership | None, client: str) -> IssuedTokens:
+def issue_tokens(user: User, client: str) -> IssuedTokens:
     refresh = RefreshToken.for_user(user)  # regista OutstandingToken (blacklist)
     refresh[CLAIM_TOKEN_VERSION] = user.token_version
-    refresh[CLAIM_MEMBERSHIP] = str(membership.id) if membership else None
     refresh[CLAIM_CLIENT] = client
 
     if client == ClientType.MOBILE:

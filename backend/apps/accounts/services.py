@@ -1,15 +1,12 @@
-import hashlib
-import secrets
 import uuid
 from dataclasses import dataclass
-from datetime import timedelta
 
 from django.conf import settings
 from django.contrib.auth import authenticate
 from django.contrib.auth.password_validation import validate_password
 from django.contrib.auth.tokens import default_token_generator
 from django.core.exceptions import ValidationError as DjangoValidationError
-from django.db import IntegrityError, transaction
+from django.db import transaction
 from django.db.models import F
 from django.utils import timezone
 from django.utils.encoding import force_bytes, force_str
@@ -22,29 +19,10 @@ from rest_framework_simplejwt.tokens import RefreshToken
 
 from apps.core.audit import audit, client_ip
 from apps.core.exceptions import DomainError
-from apps.subscriptions.models import LimitKey
-from apps.subscriptions.services import ensure_within_limit
-from apps.tenants.models import Tenant
 
-from . import emails, lockout, selectors
-from .models import (
-    COMPANY_WIDE_ROLES,
-    ROLE_LEVEL,
-    STAFF_ROLES,
-    Invitation,
-    Membership,
-    Role,
-    User,
-    normalize_email,
-)
-from .tokens import (
-    CLAIM_CLIENT,
-    CLAIM_MEMBERSHIP,
-    CLAIM_TOKEN_VERSION,
-    ClientType,
-    IssuedTokens,
-    issue_tokens,
-)
+from . import emails, lockout
+from .models import Role, User, normalize_email
+from .tokens import CLAIM_CLIENT, CLAIM_TOKEN_VERSION, ClientType, IssuedTokens, issue_tokens
 
 _INVALID_CREDENTIALS = "E-mail ou palavra-passe incorrectos."
 _SESSION_EXPIRED = "A sua sessão expirou. Inicie sessão novamente."
@@ -55,122 +33,39 @@ def create_user(
     *,
     email: str,
     password: str | None = None,
+    role: str = Role.RECEPTIONIST,
     first_name: str = "",
     last_name: str = "",
     phone: str = "",
 ) -> User:
     email = normalize_email(email)
+    if role not in Role.values:
+        raise DomainError("Perfil inválido.", code="INVALID_ROLE", status_code=400)
     if User.objects.filter(email=email).exists():
         raise DomainError("Já existe um utilizador com este e-mail.", code="USER_EMAIL_EXISTS")
     return User.objects.create_user(
         email=email,
         password=password,
+        role=role,
         first_name=first_name.strip(),
         last_name=last_name.strip(),
         phone=phone.strip(),
     )
 
 
-def add_membership(
-    *,
-    tenant: Tenant,
-    user: User,
-    role: str,
-    all_workshops: bool | None = None,
-) -> Membership:
-    """Associa um utilizador a uma empresa com um perfil (ADR-0005)."""
-    if role not in Role.values:
-        raise DomainError("Perfil inválido.", code="INVALID_ROLE", status_code=400)
-    if user.is_platform_admin:
-        raise DomainError(
-            "O Super Administrador da plataforma não pode pertencer a uma empresa.",
-            code="PLATFORM_ADMIN_MEMBERSHIP",
-        )
-    if Membership.objects.filter(tenant=tenant, user=user).exists():
-        raise DomainError(
-            "O utilizador já está associado a esta empresa.", code="MEMBERSHIP_EXISTS"
-        )
-    if (
-        role in STAFF_ROLES
-        and Membership.objects.filter(user=user, is_active=True)
-        .exclude(role=Role.CUSTOMER)
-        .exists()
-    ):
-        raise DomainError(
-            "O utilizador já pertence à equipa de outra empresa.",
-            code="STAFF_MEMBERSHIP_EXISTS",
-        )
-    if role in STAFF_ROLES:
-        # Limite de utilizadores do plano (RF-SUB-03); clientes não contam.
-        ensure_within_limit(tenant=tenant, key=LimitKey.USERS)
-
-    if all_workshops is None:
-        all_workshops = role in COMPANY_WIDE_ROLES
-    # A verificação acima pode perder uma corrida entre pedidos simultâneos;
-    # as constraints da BD são a garantia final.
-    try:
-        with transaction.atomic():
-            return Membership.objects.create(
-                tenant=tenant, user=user, role=role, all_workshops=all_workshops
-            )
-    except IntegrityError as exc:
-        raise DomainError(
-            "Não foi possível criar o vínculo: conflito com um vínculo existente.",
-            code="MEMBERSHIP_CONFLICT",
-        ) from exc
-
-
-# --- Sessões (Tarefa 2.2) ------------------------------------------------------
+# --- Sessões -------------------------------------------------------------------------
 
 
 @dataclass(frozen=True)
 class SessionResult:
     user: User
-    membership: Membership | None
     tokens: IssuedTokens
-
-    @property
-    def requires_tenant_selection(self) -> bool:
-        return self.membership is None and not self.user.is_platform_admin
-
-
-def _tenant_suspended() -> DomainError:
-    return DomainError(
-        "A empresa está suspensa ou cancelada. Contacte o suporte SysMach.",
-        code="TENANT_SUSPENDED",
-        status_code=status.HTTP_403_FORBIDDEN,
-    )
 
 
 def ensure_token_version(user: User, token_version: object) -> None:
     """Rejeita tokens emitidos antes de a sessão ter sido revogada."""
     if token_version != user.token_version:
         raise AuthenticationFailed(_SESSION_REVOKED, code="SESSION_REVOKED")
-
-
-def resolve_session_membership(user: User, membership_id: object) -> Membership | None:
-    """Valida, contra a BD, a membership indicada num token.
-
-    Nunca confia no token: a membership tem de existir, pertencer ao
-    utilizador, estar activa e a empresa tem de poder operar.
-    """
-    if membership_id is None:
-        return None
-    try:
-        membership_uuid = uuid.UUID(str(membership_id))
-    except ValueError as exc:
-        raise AuthenticationFailed(_SESSION_REVOKED, code="MEMBERSHIP_REVOKED") from exc
-
-    membership = (
-        Membership.objects.select_related("tenant")
-        .filter(id=membership_uuid, user=user, is_active=True)
-        .first()
-    )
-    if membership is None:
-        raise AuthenticationFailed(_SESSION_REVOKED, code="MEMBERSHIP_REVOKED")
-    if not membership.tenant.is_operational:
-        raise _tenant_suspended()
-    return membership
 
 
 def _authenticate_credentials(email: str, password: str) -> User:
@@ -185,12 +80,7 @@ def _authenticate_credentials(email: str, password: str) -> User:
 def login(
     *, email: str, password: str, client: str = ClientType.WEB, request=None
 ) -> SessionResult:
-    """Inicia sessão (UC-02).
-
-    Com exactamente uma empresa utilizável, a sessão fica logo associada a
-    ela; com várias, o cliente tem de escolher (`select_tenant`).
-    Bloqueio após tentativas falhadas (RF-ACC-09) e auditoria (RF-AUD-01).
-    """
+    """Inicia sessão. Bloqueio após tentativas falhadas (RF-ACC-09) e auditoria."""
     ip = client_ip(request)
     lockout.ensure_not_locked(email, ip)
     try:
@@ -201,58 +91,9 @@ def login(
         raise
     lockout.reset(email, ip)
 
-    membership: Membership | None = None
-    if not user.is_platform_admin:
-        active = list(selectors.memberships_for_user(user))
-        usable = [m for m in active if m.tenant.is_operational]
-        if not active:
-            raise DomainError(
-                "A sua conta não está associada a nenhuma empresa.",
-                code="NO_MEMBERSHIP",
-                status_code=status.HTTP_403_FORBIDDEN,
-            )
-        if not usable:
-            raise _tenant_suspended()
-        if len(usable) == 1:
-            membership = usable[0]
-
     User.objects.filter(pk=user.pk).update(last_login=timezone.now())
-    audit(
-        "auth.login",
-        request=request,
-        actor=user,
-        tenant=membership.tenant if membership else None,
-        changes={"client": client},
-    )
-    return SessionResult(
-        user=user, membership=membership, tokens=issue_tokens(user, membership, client)
-    )
-
-
-def select_tenant(
-    *, user: User, membership_id: uuid.UUID, client: str, previous_refresh: str | None = None
-) -> SessionResult:
-    """Associa a sessão a uma das empresas do próprio utilizador."""
-    membership = (
-        Membership.objects.select_related("tenant")
-        .filter(id=membership_id, user=user, is_active=True)
-        .first()
-    )
-    if membership is None:
-        # 404 e não 403: não revela vínculos de outros utilizadores.
-        raise DomainError(
-            "Empresa não encontrada.",
-            code="MEMBERSHIP_NOT_FOUND",
-            status_code=status.HTTP_404_NOT_FOUND,
-        )
-    if not membership.tenant.is_operational:
-        raise _tenant_suspended()
-
-    if previous_refresh:
-        logout(raw_refresh=previous_refresh)
-    return SessionResult(
-        user=user, membership=membership, tokens=issue_tokens(user, membership, client)
-    )
+    audit("auth.login", request=request, actor=user, changes={"client": client})
+    return SessionResult(user=user, tokens=issue_tokens(user, client))
 
 
 def refresh_session(*, raw_refresh: str) -> SessionResult:
@@ -260,18 +101,19 @@ def refresh_session(*, raw_refresh: str) -> SessionResult:
 
     O token usado fica na blacklist. Uma segunda utilização do mesmo token
     (repetição ou roubo) é rejeitada, mesmo em pedidos simultâneos: o registo
-    do token é bloqueado (`SELECT … FOR UPDATE`) durante a verificação.
+    do token é bloqueado (`SELECT … FOR UPDATE`) durante a verificação — e
+    termina todas as sessões do utilizador (detecção de reutilização).
     """
     try:
         old = RefreshToken(raw_refresh)  # assinatura, expiração e blacklist
     except TokenError as exc:
+        _detect_refresh_reuse(raw_refresh)
         raise AuthenticationFailed(_SESSION_EXPIRED, code="TOKEN_NOT_VALID") from exc
 
     user = User.objects.filter(id=old.get("user_id"), is_active=True).first()
     if user is None:
         raise AuthenticationFailed(_SESSION_EXPIRED, code="TOKEN_NOT_VALID")
     ensure_token_version(user, old.get(CLAIM_TOKEN_VERSION))
-    membership = resolve_session_membership(user, old.get(CLAIM_MEMBERSHIP))
     client = old.get(CLAIM_CLIENT) or ClientType.WEB
 
     with transaction.atomic():
@@ -283,13 +125,54 @@ def refresh_session(*, raw_refresh: str) -> SessionResult:
             .order_by()
             .first()
         )
-        if outstanding is None or BlacklistedToken.objects.filter(token=outstanding).exists():
+        if outstanding is None:
             raise AuthenticationFailed(_SESSION_EXPIRED, code="TOKEN_NOT_VALID")
-        BlacklistedToken.objects.create(token=outstanding)
+        previous = BlacklistedToken.objects.filter(token=outstanding).first()
+        if previous is None:
+            BlacklistedToken.objects.create(token=outstanding)
+    if previous is not None:
+        if _beyond_grace(previous):
+            _revoke_after_reuse(user)
+        raise AuthenticationFailed(_SESSION_EXPIRED, code="TOKEN_NOT_VALID")
 
-    return SessionResult(
-        user=user, membership=membership, tokens=issue_tokens(user, membership, client)
-    )
+    return SessionResult(user=user, tokens=issue_tokens(user, client))
+
+
+# Dois separadores do browser podem renovar a sessão no mesmo instante com o mesmo
+# cookie: dentro desta margem a repetição é só recusada, sem terminar as sessões.
+REFRESH_REUSE_GRACE_SECONDS = 30
+
+
+def _beyond_grace(blacklisted: BlacklistedToken) -> bool:
+    age = (timezone.now() - blacklisted.blacklisted_at).total_seconds()
+    return age > REFRESH_REUSE_GRACE_SECONDS
+
+
+def _revoke_after_reuse(user: User) -> None:
+    """Um refresh já rodado foi apresentado de novo: o token foi copiado (roubo) ou
+    há um ataque de repetição. Como não se sabe qual das partes é a legítima,
+    terminam-se todas as sessões do utilizador (OWASP: refresh token reuse detection)."""
+    revoke_all_sessions(user)
+    audit("auth.refresh_reuse", actor=user)
+
+
+def _detect_refresh_reuse(raw_refresh: str) -> None:
+    """Token rejeitado: se a assinatura é válida e o token já está na blacklist,
+    é uma reutilização — não apenas um token expirado ou mal formado."""
+    from rest_framework_simplejwt.state import token_backend
+
+    try:
+        payload = token_backend.decode(raw_refresh, verify=True)  # assinatura + expiração
+    except Exception:
+        return
+    if payload.get("token_type") != "refresh" or not payload.get("jti"):
+        return
+    blacklisted = BlacklistedToken.objects.filter(token__jti=payload["jti"]).first()
+    if blacklisted is None or not _beyond_grace(blacklisted):
+        return
+    user = User.objects.filter(id=payload.get("user_id")).first()
+    if user is not None:
+        _revoke_after_reuse(user)
 
 
 def logout(*, raw_refresh: str | None) -> None:
@@ -303,10 +186,7 @@ def logout(*, raw_refresh: str | None) -> None:
 
 
 def revoke_all_sessions(user: User) -> None:
-    """Invalida imediatamente todos os tokens do utilizador (RF-ACC-06).
-
-    Usado ao desactivar o utilizador e ao alterar a palavra-passe (Tarefa 2.5).
-    """
+    """Invalida imediatamente todos os tokens do utilizador (RF-ACC-06)."""
     User.objects.filter(pk=user.pk).update(token_version=F("token_version") + 1)
     user.refresh_from_db(fields=["token_version"])
 
@@ -321,11 +201,13 @@ def _send_email(to: str, subject: str, body: str) -> None:
     transaction.on_commit(lambda: send_account_email.delay(to, subject, body))
 
 
-def _validate_new_password(password: str, user: User | None = None) -> None:
+def _validate_new_password(
+    password: str, user: User | None = None, *, field: str = "new_password"
+) -> None:
     try:
         validate_password(password, user=user)
     except DjangoValidationError as exc:
-        raise serializers.ValidationError({"new_password": list(exc.messages)}) from exc
+        raise serializers.ValidationError({field: list(exc.messages)}) from exc
 
 
 def request_password_reset(*, email: str, request=None) -> None:
@@ -387,301 +269,88 @@ def change_password(*, user: User, current_password: str, new_password: str, req
     audit("auth.password_changed", request=request, actor=user, entity=user)
 
 
-# --- Hierarquia de perfis ------------------------------------------------------------
+# --- Equipa (o Administrador cria e gere os utilizadores) -----------------------------
 
 
-def can_assign_role(actor: Membership, role: str) -> bool:
-    """O perfil a atribuir tem de estar abaixo do do autor.
-
-    Excepção: o Proprietário pode nomear Proprietários. Perfis de cliente não
-    se atribuem por esta via (portal do cliente, Fase 6).
-    """
-    if role == Role.CUSTOMER or role not in ROLE_LEVEL:
-        return False
-    if actor.role == Role.OWNER:
-        return True
-    return ROLE_LEVEL[role] < ROLE_LEVEL[actor.role]
-
-
-def can_manage_member(actor: Membership, target: Membership) -> bool:
-    if actor.role == Role.OWNER:
-        return True
-    return ROLE_LEVEL[target.role] < ROLE_LEVEL[actor.role]
-
-
-def _role_not_allowed() -> DomainError:
-    return DomainError(
-        "Não pode atribuir ou gerir este perfil.",
-        code="ROLE_NOT_ALLOWED",
-        status_code=status.HTTP_403_FORBIDDEN,
-    )
-
-
-def _ensure_not_last_owner(target: Membership) -> None:
-    others = (
-        Membership.objects.filter(tenant_id=target.tenant_id, role=Role.OWNER, is_active=True)
-        .exclude(pk=target.pk)
-        .exists()
-    )
-    if target.role == Role.OWNER and target.is_active and not others:
+def _ensure_not_last_admin(target: User) -> None:
+    """A oficina tem de manter pelo menos um Administrador activo."""
+    if (
+        target.role == Role.ADMIN
+        and target.is_active
+        and not User.objects.filter(role=Role.ADMIN, is_active=True).exclude(pk=target.pk).exists()
+    ):
         raise DomainError(
-            "A empresa tem de ter pelo menos um Proprietário activo.", code="LAST_OWNER"
+            "A oficina tem de ter pelo menos um Administrador activo.", code="LAST_ADMIN"
         )
-
-
-def _ensure_no_other_staff_membership(user: User, exclude_pk=None) -> None:
-    queryset = Membership.objects.filter(user=user, is_active=True).exclude(role=Role.CUSTOMER)
-    if exclude_pk:
-        queryset = queryset.exclude(pk=exclude_pk)
-    if queryset.exists():
-        raise DomainError(
-            "Este utilizador já pertence à equipa de outra empresa.",
-            code="STAFF_MEMBERSHIP_EXISTS",
-        )
-
-
-# --- Convites (RF-ACC-05) ----------------------------------------------------------
-
-
-def _hash_token(raw: str) -> str:
-    return hashlib.sha256(raw.encode()).hexdigest()
-
-
-def _invitation_invalid() -> DomainError:
-    return DomainError(
-        "O convite é inválido, expirou ou já foi utilizado.",
-        code="INVITATION_INVALID",
-        status_code=status.HTTP_400_BAD_REQUEST,
-    )
 
 
 @transaction.atomic
-def invite(
+def create_member(
     *,
-    actor: Membership,
     email: str,
-    role: str,
-    all_workshops: bool | None = None,
-    request=None,
-) -> Invitation:
-    """Convite feito por um membro da empresa (hierarquia de perfis aplicada)."""
-    if not can_assign_role(actor, role):
-        raise _role_not_allowed()
-    return _create_invitation(
-        tenant=actor.tenant,
-        email=email,
-        role=role,
-        all_workshops=all_workshops,
-        inviter=actor.user,
-        request=request,
-    )
-
-
-@transaction.atomic
-def invite_owner(*, tenant: Tenant, email: str, inviter: User, request=None) -> Invitation:
-    """Convite do Proprietário feito pelo Super Administrador (UC-01, após a adesão).
-
-    É a única forma de uma empresa nova ganhar o primeiro utilizador.
-    """
-    if not inviter.is_platform_admin:
-        raise _role_not_allowed()
-    if not tenant.is_operational:
-        raise _tenant_suspended()
-    return _create_invitation(
-        tenant=tenant,
-        email=email,
-        role=Role.OWNER,
-        all_workshops=True,
-        inviter=inviter,
-        request=request,
-    )
-
-
-def _create_invitation(
-    *,
-    tenant: Tenant,
-    email: str,
-    role: str,
-    all_workshops: bool | None,
-    inviter: User,
-    request=None,
-) -> Invitation:
-    email = normalize_email(email)
-    if Membership.objects.filter(tenant=tenant, user__email=email, is_active=True).exists():
-        raise DomainError("Este utilizador já faz parte da equipa.", code="ALREADY_MEMBER")
-    existing_user = User.objects.filter(email=email).first()
-    if existing_user is not None:
-        _ensure_no_other_staff_membership(existing_user)
-    ensure_within_limit(tenant=tenant, key=LimitKey.USERS)
-
-    # Um novo convite substitui o pendente anterior para o mesmo e-mail.
-    Invitation.objects.filter(
-        tenant=tenant, email=email, accepted_at__isnull=True, revoked_at__isnull=True
-    ).update(revoked_at=timezone.now())
-
-    raw_token = secrets.token_urlsafe(32)
-    invitation = Invitation.objects.create(
-        tenant=tenant,
-        email=email,
-        role=role,
-        all_workshops=role in COMPANY_WIDE_ROLES if all_workshops is None else all_workshops,
-        token_hash=_hash_token(raw_token),
-        expires_at=timezone.now() + timedelta(hours=settings.INVITATION_VALIDITY_HOURS),
-        invited_by=inviter,
-    )
-    link = f"{settings.FRONTEND_URL}/accept-invite?token={raw_token}"
-    subject, body = emails.invitation(
-        company=tenant.trade_name,
-        role=invitation.get_role_display(),
-        inviter=inviter.full_name,
-        link=link,
-    )
-    _send_email(email, subject, body)
-    # Só em desenvolvimento: permite testar sem servidor de e-mail. Nunca em produção.
-    invitation.dev_link = link if settings.DEBUG else None
-    audit(
-        "invitation.created",
-        request=request,
-        tenant=tenant,
-        entity=invitation,
-        changes={"email": email, "role": role},
-    )
-    return invitation
-
-
-def revoke_invitation(*, invitation: Invitation, request=None) -> Invitation:
-    if invitation.status != "PENDENTE":
-        raise DomainError(
-            "Só é possível revogar convites pendentes.", code="INVITATION_NOT_PENDING"
-        )
-    invitation.revoked_at = timezone.now()
-    invitation.save(update_fields=["revoked_at", "updated_at"])
-    audit("invitation.revoked", request=request, tenant=invitation.tenant, entity=invitation)
-    return invitation
-
-
-def get_pending_invitation(raw_token: str) -> Invitation:
-    invitation = (
-        Invitation.objects.select_related("tenant")
-        .filter(token_hash=_hash_token(raw_token or ""))
-        .first()
-    )
-    if invitation is None or invitation.status != "PENDENTE":
-        raise _invitation_invalid()
-    if not invitation.tenant.is_operational:
-        raise _tenant_suspended()
-    return invitation
-
-
-@transaction.atomic
-def accept_invitation(
-    *,
-    token: str,
     password: str,
+    role: str,
     first_name: str = "",
     last_name: str = "",
-    client: str = ClientType.WEB,
+    phone: str = "",
     request=None,
-) -> SessionResult:
-    """Aceita o convite e inicia sessão na empresa (UC-03).
-
-    - E-mail sem conta: cria a conta com a palavra-passe escolhida.
-    - E-mail com conta: exige a palavra-passe actual dessa conta (prova de posse).
-    """
-    pending = get_pending_invitation(token)
-    # Bloqueia o convite: dois pedidos simultâneos não o usam duas vezes.
-    invitation = Invitation.objects.select_for_update(of=("self",)).get(pk=pending.pk)
-    if invitation.status != "PENDENTE":
-        raise _invitation_invalid()
-
-    user = User.objects.filter(email=invitation.email).first()
-    if user is None:
-        _validate_new_password(password)
-        user = User.objects.create_user(
-            email=invitation.email,
-            password=password,
-            first_name=first_name.strip(),
-            last_name=last_name.strip(),
-        )
-    elif not user.is_active or not user.check_password(password):
-        raise AuthenticationFailed(_INVALID_CREDENTIALS, code="INVALID_CREDENTIALS")
-
-    membership = add_membership(
-        tenant=pending.tenant,
-        user=user,
-        role=invitation.role,
-        all_workshops=invitation.all_workshops,
+) -> User:
+    """O Administrador cria um utilizador com acesso imediato (sem convite)."""
+    _validate_new_password(password, field="password")
+    user = create_user(
+        email=email,
+        password=password,
+        role=role,
+        first_name=first_name,
+        last_name=last_name,
+        phone=phone,
     )
-    invitation.accepted_at = timezone.now()
-    invitation.accepted_by = user
-    invitation.save(update_fields=["accepted_at", "accepted_by", "updated_at"])
-    audit(
-        "invitation.accepted", request=request, actor=user, tenant=pending.tenant, entity=invitation
-    )
-    membership = Membership.objects.select_related("tenant").get(pk=membership.pk)
-    return SessionResult(
-        user=user, membership=membership, tokens=issue_tokens(user, membership, client)
-    )
-
-
-# --- Gestão da equipa (RF-ACC-05, RF-ACC-06) ----------------------------------------
+    audit("member.created", request=request, entity=user, changes={"role": role})
+    return user
 
 
 @transaction.atomic
-def change_member(
-    *,
-    actor: Membership,
-    target: Membership,
-    role: str | None = None,
-    all_workshops: bool | None = None,
-    request=None,
-) -> Membership:
-    if not can_manage_member(actor, target):
-        raise _role_not_allowed()
+def update_member(*, actor: User, target: User, request=None, **data) -> User:
     changes: dict = {}
+    role = data.pop("role", None)
     if role is not None and role != target.role:
-        if not can_assign_role(actor, role):
-            raise _role_not_allowed()
-        _ensure_not_last_owner(target)
+        if role not in Role.values:
+            raise DomainError("Perfil inválido.", code="INVALID_ROLE", status_code=400)
+        if target.pk == actor.pk:
+            raise DomainError("Não pode alterar o seu próprio perfil.", code="SELF_MODIFICATION")
+        _ensure_not_last_admin(target)
         changes["role"] = {"from": target.role, "to": role}
         target.role = role
-    if all_workshops is not None and all_workshops != target.all_workshops:
-        changes["all_workshops"] = {"from": target.all_workshops, "to": all_workshops}
-        target.all_workshops = all_workshops
+    for field in ("first_name", "last_name", "phone"):
+        value = data.get(field)
+        if value is not None and value.strip() != getattr(target, field):
+            changes[field] = value.strip()
+            setattr(target, field, value.strip())
+    password = data.get("password")
+    if password:
+        _validate_new_password(password, target, field="password")
+        target.set_password(password)
+        changes["password"] = "***"  # noqa: S105 — marcador de auditoria, não um segredo
     if changes:
         target.save()
-        audit(
-            "member.changed",
-            request=request,
-            tenant=target.tenant,
-            entity=target,
-            changes=changes,
-        )
+        if password or "role" in changes:
+            revoke_all_sessions(target)
+        audit("member.changed", request=request, entity=target, changes=changes)
     return target
 
 
 @transaction.atomic
-def set_member_active(
-    *, actor: Membership, target: Membership, active: bool, request=None
-) -> Membership:
-    """Desactivar invalida a sessão de imediato (a membership é relida em cada pedido)."""
+def set_member_active(*, actor: User, target: User, active: bool, request=None) -> User:
+    """Desactivar termina de imediato todas as sessões do utilizador."""
     if target.pk == actor.pk:
         raise DomainError("Não pode alterar o seu próprio estado.", code="SELF_MODIFICATION")
-    if not can_manage_member(actor, target):
-        raise _role_not_allowed()
     if target.is_active == active:
         return target
     if not active:
-        _ensure_not_last_owner(target)
-    elif target.role in STAFF_ROLES:
-        ensure_within_limit(tenant=target.tenant, key=LimitKey.USERS)
-        _ensure_no_other_staff_membership(target.user, exclude_pk=target.pk)
+        _ensure_not_last_admin(target)
     target.is_active = active
     target.save(update_fields=["is_active", "updated_at"])
-    audit(
-        "member.activated" if active else "member.deactivated",
-        request=request,
-        tenant=target.tenant,
-        entity=target,
-    )
+    if not active:
+        revoke_all_sessions(target)
+    audit("member.activated" if active else "member.deactivated", request=request, entity=target)
     return target

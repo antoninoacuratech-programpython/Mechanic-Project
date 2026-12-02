@@ -16,12 +16,24 @@ _SENSITIVE_KEYS = {"password", "new_password", "current_password", "token", "ref
 
 
 def client_ip(request) -> str | None:
+    """IP real do cliente, à prova de cabeçalhos forjados.
+
+    O X-Forwarded-For é controlado pelo cliente: cada proxy *acrescenta* o IP que
+    viu à direita. Só se confia nos últimos `TRUSTED_PROXY_COUNT` saltos (os nossos
+    proxies); sem proxies configurados usa-se o REMOTE_ADDR e o cabeçalho é ignorado.
+    Assim, mudar o X-Forwarded-For não contorna o bloqueio de login.
+    """
     if request is None:
         return None
-    # Atrás do Nginx (produção) o IP real vem em X-Forwarded-For; o proxy é
-    # configurado para substituir (não acrescentar) este cabeçalho.
-    forwarded = request.META.get("HTTP_X_FORWARDED_FOR", "")
-    ip = forwarded.split(",")[0].strip() if forwarded else request.META.get("REMOTE_ADDR")
+    from django.conf import settings
+
+    trusted = getattr(settings, "TRUSTED_PROXY_COUNT", 0)
+    remote = request.META.get("REMOTE_ADDR")
+    if trusted <= 0:
+        return remote or None
+    hops = [h.strip() for h in request.META.get("HTTP_X_FORWARDED_FOR", "").split(",") if h.strip()]
+    # Com N proxies de confiança, o IP do cliente é o N-ésimo a contar da direita.
+    ip = hops[-trusted] if len(hops) >= trusted else remote
     return ip or None
 
 
@@ -36,21 +48,17 @@ def audit(
     *,
     request=None,
     actor=None,
-    tenant=None,
     entity=None,
     changes: dict[str, Any] | None = None,
 ) -> AuditLog:
     """Regista uma operação crítica.
 
     - `actor`: utilizador que executou (por omissão, `request.user` autenticado);
-    - `tenant`: empresa afectada (por omissão, `request.tenant`);
     - `entity`: instância de modelo afectada (tipo e id são extraídos).
     """
     if actor is None and request is not None:
         user = getattr(request, "user", None)
         actor = user if getattr(user, "is_authenticated", False) else None
-    if tenant is None and request is not None:
-        tenant = getattr(request, "tenant", None)
 
     entity_type = entity_id = ""
     if entity is not None:
@@ -59,7 +67,6 @@ def audit(
 
     user_agent = request.META.get("HTTP_USER_AGENT", "")[:255] if request is not None else ""
     return AuditLog.objects.create(
-        tenant_id=getattr(tenant, "pk", None),
         actor_id=getattr(actor, "pk", None),
         actor_email=getattr(actor, "email", "") or "",
         action=action,

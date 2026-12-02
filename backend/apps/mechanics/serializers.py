@@ -1,8 +1,7 @@
 from django.contrib.auth import get_user_model
 from rest_framework import serializers
 
-from apps.core.fields import TenantScopedRelatedField
-from apps.workshops.models import Workshop
+from apps.core.fields import RelatedField
 
 from .models import Absence, Mechanic, MechanicSpecialty, SkillLevel, Specialty, WorkSchedule
 
@@ -30,14 +29,8 @@ class SkillSerializer(serializers.ModelSerializer):
 
 
 class SkillWriteSerializer(serializers.Serializer):
-    specialty = TenantScopedRelatedField(queryset=Specialty.objects.all())
+    specialty = RelatedField(queryset=Specialty.objects.all())
     level = serializers.ChoiceField(choices=SkillLevel.choices)
-
-
-class WorkshopRefSerializer(serializers.ModelSerializer):
-    class Meta:
-        model = Workshop
-        fields = ["id", "name", "code"]
 
 
 class UserRefSerializer(serializers.ModelSerializer):
@@ -51,7 +44,6 @@ class UserRefSerializer(serializers.ModelSerializer):
 class MechanicSerializer(serializers.ModelSerializer):
     """`hourly_cost` só é incluído quando o contexto indica `show_cost` (mechanics.cost)."""
 
-    workshop = WorkshopRefSerializer(read_only=True)
     user = UserRefSerializer(read_only=True)
     skills = SkillSerializer(many=True, read_only=True)
 
@@ -59,7 +51,6 @@ class MechanicSerializer(serializers.ModelSerializer):
         model = Mechanic
         fields = [
             "id",
-            "workshop",
             "user",
             "full_name",
             "phone",
@@ -80,8 +71,7 @@ class MechanicSerializer(serializers.ModelSerializer):
 
 
 class MechanicWriteSerializer(serializers.Serializer):
-    workshop = TenantScopedRelatedField(queryset=Workshop.objects.all())
-    # O utilizador é validado no service (tem de ser membro activo da empresa).
+    # O utilizador é validado no service (perfil Mecânico, activo, sem outra ficha).
     user = serializers.PrimaryKeyRelatedField(
         queryset=User.objects.all(),
         required=False,
@@ -123,17 +113,17 @@ class AbsenceSerializer(serializers.ModelSerializer):
 
 
 class AbsenceWriteSerializer(serializers.Serializer):
-    mechanic = TenantScopedRelatedField(queryset=Mechanic.objects.all())
+    mechanic = RelatedField(queryset=Mechanic.objects.all())
     start_at = serializers.DateTimeField()
     end_at = serializers.DateTimeField()
     reason = serializers.CharField(max_length=200, required=False, allow_blank=True)
 
 
 class CandidateSerializer(serializers.Serializer):
-    """Membro da equipa que pode ser ligado a um perfil de mecânico."""
+    """Utilizador (perfil Mecânico) que pode ser ligado a uma ficha de mecânico."""
 
-    user_id = serializers.UUIDField(source="user.id")
-    full_name = serializers.CharField(source="user.full_name")
-    email = serializers.EmailField(source="user.email")
+    user_id = serializers.UUIDField(source="id")
+    full_name = serializers.CharField()
+    email = serializers.EmailField()
     role = serializers.CharField()
     role_label = serializers.CharField(source="get_role_display")

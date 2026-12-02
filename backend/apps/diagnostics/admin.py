@@ -7,10 +7,10 @@ from .models import Diagnostic, InspectionTemplate
 class DiagnosticAdmin(admin.ModelAdmin):
     """Consulta para suporte; criação e alterações são feitas pela API."""
 
-    list_display = ["created_at", "vehicle", "customer", "workshop", "performed_by", "status"]
+    list_display = ["created_at", "vehicle", "customer", "performed_by", "status"]
     list_filter = ["status"]
     search_fields = ["vehicle__plate", "customer__name"]
-    list_select_related = ["vehicle", "customer", "workshop", "performed_by"]
+    list_select_related = ["vehicle", "customer", "performed_by"]
 
     def has_add_permission(self, request):
         return False
@@ -18,7 +18,7 @@ class DiagnosticAdmin(admin.ModelAdmin):
 
 @admin.register(InspectionTemplate)
 class InspectionTemplateAdmin(admin.ModelAdmin):
-    list_display = ["name", "tenant", "is_active"]
+    list_display = ["name", "is_active"]
 
     def has_add_permission(self, request):
         return False

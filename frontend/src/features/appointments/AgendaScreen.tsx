@@ -13,7 +13,6 @@ import { usePermission } from '@/contexts/AuthContext';
 import { useFeedback } from '@/contexts/FeedbackContext';
 import { NewDiagnosticDialog } from '@/features/diagnostics/NewDiagnosticDialog';
 import { useMechanics } from '@/features/mechanics/queries';
-import { useWorkshops } from '@/features/workshops/queries';
 import { getErrorMessage } from '@/services/api/errors';
 import { colors, spacing, type StatusTone } from '@/theme/tokens';
 import type { Appointment, AppointmentStatus } from '@/types/api';
@@ -121,19 +120,16 @@ export function AgendaScreen() {
   const canManage = usePermission('appointments.manage');
   const [view, setView] = useState<CalendarView>('week');
   const [anchor, setAnchor] = useState(() => new Date());
-  const [workshop, setWorkshop] = useState<string | null>(null);
   const [mechanic, setMechanic] = useState<string | null>(null);
   const [showClosed, setShowClosed] = useState(true);
   const range = useMemo(() => rangeFor(view, anchor), [view, anchor]);
   const appointments = useAppointments({
     start_from: range.from.toISOString(),
     start_to: range.to.toISOString(),
-    workshop: workshop ?? undefined,
     mechanic: mechanic ?? undefined,
     status: showClosed ? undefined : 'AGENDADO,CONFIRMADO,EM_ATENDIMENTO',
   });
-  const workshops = useWorkshops('');
-  const mechanics = useMechanics({ workshop: workshop ?? undefined, is_active: true });
+  const mechanics = useMechanics({ is_active: true });
   const transition = useTransitionAppointment();
   const { notify, notifyError } = useFeedback();
   const [creating, setCreating] = useState(false);
@@ -143,7 +139,6 @@ export function AgendaScreen() {
   const [reason, setReason] = useState('');
   const [cancelError, setCancelError] = useState<string | null>(null);
   const today = dayKey(new Date());
-  const activeWorkshops = (workshops.data?.results ?? []).filter((w) => w.is_active);
 
   const act = async (appointment: Appointment, to: AppointmentStatus) => {
     if (to === 'CANCELADO') {
@@ -203,23 +198,6 @@ export function AgendaScreen() {
         </View>
       </View>
       <View style={styles.chips}>
-        {activeWorkshops.length > 1
-          ? activeWorkshops.map((w) => (
-              <Chip
-                key={w.id}
-                icon="garage"
-                compact
-                selected={workshop === w.id}
-                showSelectedOverlay
-                onPress={() => {
-                  setWorkshop(workshop === w.id ? null : w.id);
-                  setMechanic(null);
-                }}
-              >
-                {w.name}
-              </Chip>
-            ))
-          : null}
         {(mechanics.data?.results ?? []).map((m) => (
           <Chip key={m.id} icon="account-wrench" compact selected={mechanic === m.id} showSelectedOverlay onPress={() => setMechanic(mechanic === m.id ? null : m.id)}>
             {m.full_name}

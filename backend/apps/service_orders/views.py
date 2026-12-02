@@ -11,8 +11,9 @@ from rest_framework.exceptions import PermissionDenied
 from rest_framework.request import Request
 from rest_framework.response import Response
 
+from apps.accounts.models import Role
 from apps.accounts.permissions_registry import has_permission
-from apps.accounts.viewsets import TenantScopedViewSet
+from apps.accounts.viewsets import ScopedViewSet
 from apps.vehicles.services import normalize_plate
 
 from . import selectors, services
@@ -50,9 +51,46 @@ TAG_QUOTES = "Orçamentos"
 TAG_ORDERS = "Ordens de serviço"
 TAG_TASKS = "Tarefas"
 _ERRORS = {
-    403: OpenApiResponse(description="PERMISSION_DENIED | TENANT_REQUIRED"),
-    404: OpenApiResponse(description="NOT_FOUND (inclui outras empresas e oficinas sem acesso)"),
+    403: OpenApiResponse(description="PERMISSION_DENIED"),
+    404: OpenApiResponse(description="NOT_FOUND (inclui registos fora do âmbito do perfil)"),
 }
+
+
+def _not_found(field: str) -> serializers.ValidationError:
+    # Mesma mensagem que um id inexistente: não revela registos fora do âmbito.
+    return serializers.ValidationError({field: ["Registo não encontrado."]})
+
+
+def _ensure_quote_scope(user, values: dict) -> None:
+    """O orçamento só pode ser criado sobre OS/diagnósticos que o utilizador vê.
+
+    Sem isto, um Mecânico (com `quotes.manage`) criaria orçamentos sobre o trabalho
+    de outros indicando um id qualquer.
+    """
+    from apps.diagnostics.selectors import diagnostics_for_user
+
+    order = values.get("service_order")
+    if order is not None and not selectors.orders_for_user(user).filter(pk=order.pk).exists():
+        raise _not_found("service_order")
+    diagnostic = values.get("diagnostic")
+    if diagnostic is not None and not diagnostics_for_user(user).filter(pk=diagnostic.pk).exists():
+        raise _not_found("diagnostic")
+    if user.role == Role.MECHANIC and order is None and diagnostic is None:
+        raise PermissionDenied("O Mecânico só orça trabalho seu: indique a OS ou o diagnóstico.")
+
+
+def _restrict_mechanic_pricing(user, items) -> None:
+    """O Mecânico propõe trabalho, a Recepção/Administração decide o preço: não aplica
+    descontos nem altera preços de tabela (catálogo/peças). Em linhas livres, sem
+    tabela, indica o preço."""
+    if user.role != Role.MECHANIC or not items:
+        return
+    for position, item in enumerate(items, start=1):
+        has_source = item.get("service_item") is not None or item.get("part") is not None
+        if item.get("discount") or (has_source and item.get("unit_price") is not None):
+            raise PermissionDenied(
+                f"Linha {position}: o Mecânico não altera preços de tabela nem aplica descontos."
+            )
 
 
 def _search(queryset, term: str):
@@ -74,7 +112,7 @@ def _search(queryset, term: str):
     list=extend_schema(tags=[TAG_CATALOG], summary="Listar categorias"),
     retrieve=extend_schema(tags=[TAG_CATALOG], summary="Detalhe de categoria"),
 )
-class ServiceCategoryViewSet(mixins.ListModelMixin, mixins.RetrieveModelMixin, TenantScopedViewSet):
+class ServiceCategoryViewSet(mixins.ListModelMixin, mixins.RetrieveModelMixin, ScopedViewSet):
     serializer_class = ServiceCategorySerializer
     permission_map = {
         "list": "catalog.view",
@@ -83,20 +121,20 @@ class ServiceCategoryViewSet(mixins.ListModelMixin, mixins.RetrieveModelMixin, T
         "partial_update": "catalog.manage",
     }
 
-    def scoped_queryset(self, tenant, membership):
-        return ServiceCategory.objects.filter(tenant=tenant)
+    def scoped_queryset(self, user):
+        return ServiceCategory.objects.all()
 
     @extend_schema(
         tags=[TAG_CATALOG],
         summary="Criar categoria",
-        description="Permissão: catalog.manage (gestão). 409 CATEGORY_EXISTS.",
+        description="Permissão: catalog.manage (Administrador). 409 CATEGORY_EXISTS.",
         request=CategoryWriteSerializer,
         responses={201: ServiceCategorySerializer, **_ERRORS},
     )
     def create(self, request: Request) -> Response:
         data = CategoryWriteSerializer(data=request.data)
         data.is_valid(raise_exception=True)
-        category = services.save_category(tenant=self.tenant, name=data.validated_data["name"])
+        category = services.save_category(name=data.validated_data["name"])
         return Response(ServiceCategorySerializer(category).data, status=status.HTTP_201_CREATED)
 
     @extend_schema(
@@ -109,9 +147,7 @@ class ServiceCategoryViewSet(mixins.ListModelMixin, mixins.RetrieveModelMixin, T
         category = self.get_object()
         data = CategoryWriteSerializer(data=request.data)
         data.is_valid(raise_exception=True)
-        category = services.save_category(
-            tenant=self.tenant, name=data.validated_data["name"], category=category
-        )
+        category = services.save_category(name=data.validated_data["name"], category=category)
         return Response(ServiceCategorySerializer(category).data)
 
 
@@ -128,7 +164,7 @@ class ServiceCategoryViewSet(mixins.ListModelMixin, mixins.RetrieveModelMixin, T
     ),
     retrieve=extend_schema(tags=[TAG_CATALOG], summary="Detalhe de serviço"),
 )
-class CatalogItemViewSet(mixins.ListModelMixin, mixins.RetrieveModelMixin, TenantScopedViewSet):
+class CatalogItemViewSet(mixins.ListModelMixin, mixins.RetrieveModelMixin, ScopedViewSet):
     serializer_class = CatalogItemSerializer
     permission_map = {
         "list": "catalog.view",
@@ -137,8 +173,8 @@ class CatalogItemViewSet(mixins.ListModelMixin, mixins.RetrieveModelMixin, Tenan
         "partial_update": "catalog.manage",
     }
 
-    def scoped_queryset(self, tenant, membership):
-        queryset = ServiceCatalogItem.objects.filter(tenant=tenant).select_related("category")
+    def scoped_queryset(self, user):
+        queryset = ServiceCatalogItem.objects.select_related("category")
         params = self.request.query_params
         if params.get("category"):
             queryset = queryset.filter(category_id=params["category"])
@@ -152,16 +188,14 @@ class CatalogItemViewSet(mixins.ListModelMixin, mixins.RetrieveModelMixin, Tenan
     @extend_schema(
         tags=[TAG_CATALOG],
         summary="Criar serviço",
-        description="Permissão: catalog.manage (gestão). 409 CATALOG_CODE_EXISTS.",
+        description="Permissão: catalog.manage (Administrador). 409 CATALOG_CODE_EXISTS.",
         request=CatalogItemWriteSerializer,
         responses={201: CatalogItemSerializer, **_ERRORS},
     )
     def create(self, request: Request) -> Response:
         data = CatalogItemWriteSerializer(data=request.data, context={"request": request})
         data.is_valid(raise_exception=True)
-        item = services.save_catalog_item(
-            tenant=self.tenant, request=request, **data.validated_data
-        )
+        item = services.save_catalog_item(request=request, **data.validated_data)
         return Response(CatalogItemSerializer(item).data, status=status.HTTP_201_CREATED)
 
     @extend_schema(
@@ -177,22 +211,23 @@ class CatalogItemViewSet(mixins.ListModelMixin, mixins.RetrieveModelMixin, Tenan
             data=request.data, partial=True, context={"request": request}
         )
         data.is_valid(raise_exception=True)
-        item = services.save_catalog_item(
-            tenant=self.tenant, item=item, request=request, **data.validated_data
-        )
+        item = services.save_catalog_item(item=item, request=request, **data.validated_data)
         return Response(CatalogItemSerializer(item).data)
 
 
 # --- Orçamentos --------------------------------------------------------------------
 
 
+def _quote_detail_queryset(queryset):
+    return queryset.prefetch_related("items__part")
+
+
 @extend_schema_view(
     list=extend_schema(
         tags=[TAG_QUOTES],
         summary="Listar orçamentos",
-        description="Permissão: quotes.view. Só oficinas acessíveis; o Mecânico só os das suas "
-        "OS/diagnósticos. Filtros `status`, `service_order`, `diagnostic`, `search` (número, "
-        "matrícula, cliente).",
+        description="Permissão: quotes.view. O Mecânico só vê os das suas OS/diagnósticos. "
+        "Filtros `status`, `service_order`, `diagnostic`, `search` (número, matrícula, cliente).",
         parameters=[
             OpenApiParameter(name, str, required=False)
             for name in ("status", "service_order", "diagnostic")
@@ -204,7 +239,7 @@ class CatalogItemViewSet(mixins.ListModelMixin, mixins.RetrieveModelMixin, Tenan
         responses={200: QuoteDetailSerializer, **_ERRORS},
     ),
 )
-class QuoteViewSet(mixins.ListModelMixin, mixins.RetrieveModelMixin, TenantScopedViewSet):
+class QuoteViewSet(mixins.ListModelMixin, mixins.RetrieveModelMixin, ScopedViewSet):
     serializer_class = QuoteSerializer
     permission_map = {
         "list": "quotes.view",
@@ -216,10 +251,12 @@ class QuoteViewSet(mixins.ListModelMixin, mixins.RetrieveModelMixin, TenantScope
         "create_order": "service_orders.manage",
     }
 
-    def scoped_queryset(self, tenant, membership):
-        queryset = selectors.quotes_for_membership(tenant=tenant, membership=membership)
-        if self.action != "list":
-            queryset = queryset.prefetch_related("items__part")
+    def scoped_queryset(self, user):
+        queryset = selectors.quotes_for_user(user)
+        # Linhas só para a leitura do detalhe: nas escritas, `initial()` resolve o
+        # objecto (âmbito/404) sem elas e `_detail()` prefetcha-as para a resposta.
+        if self.action == "retrieve":
+            queryset = _quote_detail_queryset(queryset)
         params = self.request.query_params
         for param, field in (
             ("status", "status"),
@@ -234,7 +271,7 @@ class QuoteViewSet(mixins.ListModelMixin, mixins.RetrieveModelMixin, TenantScope
         return QuoteDetailSerializer if self.action == "retrieve" else QuoteSerializer
 
     def _detail(self, quote, code=status.HTTP_200_OK) -> Response:
-        fresh = self.get_queryset().get(pk=quote.pk)
+        fresh = _quote_detail_queryset(self.get_queryset()).get(pk=quote.pk)
         return Response(QuoteDetailSerializer(fresh).data, status=code)
 
     @extend_schema(
@@ -242,9 +279,10 @@ class QuoteViewSet(mixins.ListModelMixin, mixins.RetrieveModelMixin, TenantScope
         summary="Criar orçamento",
         description=(
             "Permissão: quotes.manage. Com `service_order` (inicial ou trabalho adicional) ou "
-            "`diagnostic` (RF-DIA-07), oficina/cliente/veículo vêm deles. Totais calculados no "
+            "`diagnostic` (RF-DIA-07), cliente/veículo vêm deles. Totais calculados no "
             "servidor (ADR-0008); preço e descrição vêm do catálogo quando omitidos, a taxa da "
-            "empresa (409 VAT_RATE_NOT_CONFIGURED). 409 QUOTE_PENDING_FOR_ORDER."
+            "oficina (409 VAT_RATE_NOT_CONFIGURED). Número `ORC-<ANO>-<NNNNNN>`. "
+            "409 QUOTE_PENDING_FOR_ORDER."
         ),
         request=QuoteCreateSerializer,
         responses={201: QuoteDetailSerializer, **_ERRORS},
@@ -252,9 +290,10 @@ class QuoteViewSet(mixins.ListModelMixin, mixins.RetrieveModelMixin, TenantScope
     def create(self, request: Request) -> Response:
         data = QuoteCreateSerializer(data=request.data, context={"request": request})
         data.is_valid(raise_exception=True)
-        quote = services.create_quote(
-            membership=self.membership, actor=request.user, request=request, **data.validated_data
-        )
+        values = data.validated_data
+        _ensure_quote_scope(request.user, values)
+        _restrict_mechanic_pricing(request.user, values.get("items"))
+        quote = services.create_quote(actor=request.user, request=request, **values)
         return self._detail(quote, status.HTTP_201_CREATED)
 
     @extend_schema(
@@ -271,6 +310,7 @@ class QuoteViewSet(mixins.ListModelMixin, mixins.RetrieveModelMixin, TenantScope
         quote = self.get_object()
         data = QuoteUpdateSerializer(data=request.data, partial=True, context={"request": request})
         data.is_valid(raise_exception=True)
+        _restrict_mechanic_pricing(request.user, data.validated_data.get("items"))
         services.update_quote(quote=quote, request=request, **data.validated_data)
         return self._detail(quote)
 
@@ -290,9 +330,9 @@ class QuoteViewSet(mixins.ListModelMixin, mixins.RetrieveModelMixin, TenantScope
         tags=[TAG_QUOTES],
         summary="Registar aprovação ou rejeição do cliente",
         description=(
-            "Permissão: quotes.decide (atendimento). Regista canal e nome de quem decidiu "
-            "(RF-SOR-04). Aprovar copia as linhas para a OS (snapshot) e aprova-a. Rejeitar exige "
-            "`reason`. Fora da validade: 409 QUOTE_EXPIRED."
+            "Permissão: quotes.decide (Administrador, Recepcionista). Regista canal e nome de "
+            "quem decidiu (RF-SOR-04). Aprovar copia as linhas para a OS (snapshot) e aprova-a. "
+            "Rejeitar exige `reason`. Fora da validade: 409 QUOTE_EXPIRED."
         ),
         request=QuoteDecisionSerializer,
         responses={200: QuoteDetailSerializer, **_ERRORS},
@@ -324,14 +364,11 @@ class QuoteViewSet(mixins.ListModelMixin, mixins.RetrieveModelMixin, TenantScope
         data.is_valid(raise_exception=True)
         order = services.create_order_from_quote(
             quote=quote,
-            membership=self.membership,
             actor=request.user,
             request=request,
             **data.validated_data,
         )
-        order = _order_detail_queryset(
-            selectors.orders_for_membership(tenant=self.tenant, membership=self.membership)
-        ).get(pk=order.pk)
+        order = _order_detail_queryset(selectors.orders_for_user(request.user)).get(pk=order.pk)
         return Response(OrderDetailSerializer(order).data, status=status.HTTP_201_CREATED)
 
 
@@ -345,7 +382,6 @@ def _order_detail_queryset(queryset):
         Prefetch(
             "history", queryset=ServiceOrderStatusHistory.objects.select_related("changed_by")
         ),
-        "quotes__workshop",
         "quotes__customer",
         "quotes__vehicle",
     )
@@ -356,13 +392,13 @@ def _order_detail_queryset(queryset):
         tags=[TAG_ORDERS],
         summary="Listar OS",
         description=(
-            "Permissão: service_orders.view. Só oficinas acessíveis; o Mecânico só as OS onde tem "
-            "tarefas ou é responsável. Filtros `status` (lista com vírgulas), `vehicle`, "
-            "`customer`, `workshop`, `search` (número, matrícula, cliente)."
+            "Permissão: service_orders.view. O Mecânico só vê as OS onde tem tarefas ou é "
+            "responsável. Filtros `status` (lista com vírgulas), `vehicle`, `customer`, "
+            "`search` (número, matrícula, cliente)."
         ),
         parameters=[
             OpenApiParameter(name, str, required=False)
-            for name in ("status", "vehicle", "customer", "workshop")
+            for name in ("status", "vehicle", "customer")
         ],
     ),
     retrieve=extend_schema(
@@ -371,7 +407,7 @@ def _order_detail_queryset(queryset):
         responses={200: OrderDetailSerializer, **_ERRORS},
     ),
 )
-class ServiceOrderViewSet(mixins.ListModelMixin, mixins.RetrieveModelMixin, TenantScopedViewSet):
+class ServiceOrderViewSet(mixins.ListModelMixin, mixins.RetrieveModelMixin, ScopedViewSet):
     serializer_class = OrderSerializer
     permission_map = {
         "list": "service_orders.view",
@@ -385,18 +421,17 @@ class ServiceOrderViewSet(mixins.ListModelMixin, mixins.RetrieveModelMixin, Tena
         "return_parts": "inventory.issue",
     }
 
-    def scoped_queryset(self, tenant, membership):
-        queryset = selectors.orders_for_membership(tenant=tenant, membership=membership)
-        if self.action != "list":
+    def scoped_queryset(self, user):
+        queryset = selectors.orders_for_user(user)
+        # Linhas/tarefas/histórico só para a leitura do detalhe. Nas escritas,
+        # `initial()` resolve o objecto com o mesmo âmbito (404 fora dele) mas sem
+        # prefetch, e `_detail()` carrega-os uma vez para a resposta.
+        if self.action == "retrieve":
             queryset = _order_detail_queryset(queryset)
         params = self.request.query_params
         if params.get("status"):
             queryset = queryset.filter(status__in=params["status"].split(","))
-        for param, field in (
-            ("vehicle", "vehicle_id"),
-            ("customer", "customer_id"),
-            ("workshop", "workshop_id"),
-        ):
+        for param, field in (("vehicle", "vehicle_id"), ("customer", "customer_id")):
             if params.get(param):
                 queryset = queryset.filter(**{field: params[param]})
         return _search(queryset, params.get("search"))
@@ -405,17 +440,17 @@ class ServiceOrderViewSet(mixins.ListModelMixin, mixins.RetrieveModelMixin, Tena
         return OrderDetailSerializer if self.action == "retrieve" else OrderSerializer
 
     def _detail(self, order, code=status.HTTP_200_OK) -> Response:
-        fresh = self.get_queryset().get(pk=order.pk)
+        fresh = _order_detail_queryset(self.get_queryset()).get(pk=order.pk)
         return Response(OrderDetailSerializer(fresh).data, status=code)
 
     @extend_schema(
         tags=[TAG_ORDERS],
         summary="Abrir OS",
         description=(
-            "Permissão: service_orders.manage. Número `<OFICINA>-<ANO>-<NNNNNN>` (ADR-0009). Com "
+            "Permissão: service_orders.manage. Número `OS-<ANO>-<NNNNNN>` (ADR-0009). Com "
             "`diagnostic`, os dados e a quilometragem vêm dele (orçamentos já aprovados do "
             "diagnóstico entram na OS). Sem diagnóstico, `mileage_in` é obrigatório e fica no "
-            "histórico do veículo. Limite mensal do plano: 403 PLAN_LIMIT_REACHED."
+            "histórico do veículo."
         ),
         request=OrderCreateSerializer,
         responses={201: OrderDetailSerializer, **_ERRORS},
@@ -423,9 +458,7 @@ class ServiceOrderViewSet(mixins.ListModelMixin, mixins.RetrieveModelMixin, Tena
     def create(self, request: Request) -> Response:
         data = OrderCreateSerializer(data=request.data, context={"request": request})
         data.is_valid(raise_exception=True)
-        order = services.create_order(
-            membership=self.membership, actor=request.user, request=request, **data.validated_data
-        )
+        order = services.create_order(actor=request.user, request=request, **data.validated_data)
         return self._detail(order, status.HTTP_201_CREATED)
 
     @extend_schema(
@@ -463,7 +496,7 @@ class ServiceOrderViewSet(mixins.ListModelMixin, mixins.RetrieveModelMixin, Tena
         data.is_valid(raise_exception=True)
         to = data.validated_data["to"]
         code = services.TRANSITION_PERMISSION.get(to)
-        if code and not has_permission(self.membership.role, code):
+        if code and not has_permission(request.user.role, code):
             raise PermissionDenied("Não tem permissão para esta mudança de estado.")
         services.transition_order(
             order=order,
@@ -478,7 +511,9 @@ class ServiceOrderViewSet(mixins.ListModelMixin, mixins.RetrieveModelMixin, Tena
     @extend_schema(
         tags=[TAG_ORDERS],
         summary="Reabrir OS concluída ou entregue",
-        description="Permissão: service_orders.reopen (gestão). Motivo obrigatório; auditado.",
+        description=(
+            "Permissão: service_orders.reopen (Administrador). Motivo obrigatório; auditado."
+        ),
         request=ReasonSerializer,
         responses={200: OrderDetailSerializer, **_ERRORS},
     )
@@ -496,8 +531,8 @@ class ServiceOrderViewSet(mixins.ListModelMixin, mixins.RetrieveModelMixin, Tena
         tags=[TAG_ORDERS],
         summary="Aplicar peças (saída de stock, RF-SOR-10)",
         description=(
-            "Permissão: inventory.issue (gestão, Chefe de oficina, Mecânico). Retira do stock da "
-            "oficina da OS as peças das linhas indicadas (linhas ligadas a uma peça). OS aprovada "
+            "Permissão: inventory.issue (todos os perfis). Retira do stock as peças das linhas "
+            "indicadas (linhas ligadas a uma peça). OS aprovada "
             "ou em execução (409 ORDER_NOT_IN_PROGRESS); nunca mais do que a quantidade aprovada "
             "(409 PART_QUANTITY_EXCEEDED); stock insuficiente: 409 INSUFFICIENT_STOCK."
         ),
@@ -558,7 +593,7 @@ class ServiceOrderViewSet(mixins.ListModelMixin, mixins.RetrieveModelMixin, Tena
     ),
     retrieve=extend_schema(tags=[TAG_TASKS], summary="Detalhe de tarefa"),
 )
-class TaskViewSet(mixins.ListModelMixin, mixins.RetrieveModelMixin, TenantScopedViewSet):
+class TaskViewSet(mixins.ListModelMixin, mixins.RetrieveModelMixin, ScopedViewSet):
     serializer_class = TaskSerializer
     permission_map = {
         "list": "service_orders.view",
@@ -571,8 +606,8 @@ class TaskViewSet(mixins.ListModelMixin, mixins.RetrieveModelMixin, TenantScoped
         "complete": "tasks.work",
     }
 
-    def scoped_queryset(self, tenant, membership):
-        queryset = selectors.tasks_for_membership(tenant=tenant, membership=membership)
+    def scoped_queryset(self, user):
+        queryset = selectors.tasks_for_user(user)
         params = self.request.query_params
         if params.get("service_order"):
             queryset = queryset.filter(service_order_id=params["service_order"])
@@ -586,8 +621,8 @@ class TaskViewSet(mixins.ListModelMixin, mixins.RetrieveModelMixin, TenantScoped
         tags=[TAG_TASKS],
         summary="Atribuir tarefa",
         description=(
-            "Permissão: tasks.manage (gestão e Chefe de oficina). OS aprovada ou em execução "
-            "(409 ORDER_NOT_APPROVED); mecânico activo da mesma oficina."
+            "Permissão: tasks.manage (Administrador, Recepcionista). OS aprovada ou em execução "
+            "(409 ORDER_NOT_APPROVED); mecânico activo."
         ),
         request=TaskWriteSerializer,
         responses={201: TaskSerializer, **_ERRORS},
@@ -597,7 +632,7 @@ class TaskViewSet(mixins.ListModelMixin, mixins.RetrieveModelMixin, TenantScoped
         data.is_valid(raise_exception=True)
         values = dict(data.validated_data)
         order = values.pop("service_order")
-        visible = selectors.orders_for_membership(tenant=self.tenant, membership=self.membership)
+        visible = selectors.orders_for_user(request.user)
         if not visible.filter(pk=order.pk).exists():
             raise serializers.ValidationError({"service_order": ["Registo não encontrado."]})
         task = services.create_task(order=order, request=request, **values)
@@ -630,7 +665,7 @@ class TaskViewSet(mixins.ListModelMixin, mixins.RetrieveModelMixin, TenantScoped
 
     def _work(self, request: Request, action_name: str) -> Response:
         task = services.work_on_task(
-            task=self.get_object(), action=action_name, membership=self.membership, request=request
+            task=self.get_object(), action=action_name, user=request.user, request=request
         )
         return Response(TaskSerializer(task).data)
 

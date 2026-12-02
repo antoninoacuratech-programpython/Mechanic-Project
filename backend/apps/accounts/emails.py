@@ -14,17 +14,3 @@ def password_reset(*, first_name: str, link: str) -> tuple[str, str]:
         "Equipa SysMach"
     )
     return subject, body
-
-
-def invitation(*, company: str, role: str, inviter: str, link: str) -> tuple[str, str]:
-    subject = f"SysMach — Convite para {company}"
-    body = (
-        "Olá,\n\n"
-        f"{inviter} convidou-o para a equipa de {company} no SysMach, "
-        f"com o perfil {role}.\n\n"
-        f"Para aceitar, abra este endereço (válido durante "
-        f"{settings.INVITATION_VALIDITY_HOURS} horas):\n\n{link}\n\n"
-        "Se não esperava este convite, ignore esta mensagem.\n\n"
-        "Equipa SysMach"
-    )
-    return subject, body

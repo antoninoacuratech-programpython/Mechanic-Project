@@ -8,7 +8,6 @@ import { Button } from '@/components/Button';
 import { useFeedback } from '@/contexts/FeedbackContext';
 import { CustomerPicker } from '@/features/customers/CustomerPicker';
 import { useVehicles } from '@/features/vehicles/queries';
-import { useWorkshops } from '@/features/workshops/queries';
 import { ApiError, getErrorMessage } from '@/services/api/errors';
 import { colors, spacing, statusColors } from '@/theme/tokens';
 import type { Appointment, CustomerRef } from '@/types/api';
@@ -26,8 +25,6 @@ export function NewDiagnosticDialog({ visible, appointment, onDismiss }: Props) 
   const router = useRouter();
   const create = useCreateDiagnostic();
   const { notify } = useFeedback();
-  const workshops = useWorkshops('');
-  const [workshopId, setWorkshopId] = useState<string | null>(null);
   const [customer, setCustomer] = useState<CustomerRef | null>(null);
   const [vehicleId, setVehicleId] = useState<string | null>(null);
   const [mileage, setMileage] = useState('');
@@ -41,12 +38,10 @@ export function NewDiagnosticDialog({ visible, appointment, onDismiss }: Props) 
     { customer: customer?.id, is_active: true },
     Boolean(customer) && !appointment,
   );
-  const activeWorkshops = (workshops.data?.results ?? []).filter((w) => w.is_active);
   const selectedVehicle = vehicles.data?.results.find((v) => v.id === vehicleId);
 
   useEffect(() => {
     if (!visible) return;
-    setWorkshopId(null);
     setCustomer(null);
     setVehicleId(null);
     setMileage('');
@@ -57,14 +52,9 @@ export function NewDiagnosticDialog({ visible, appointment, onDismiss }: Props) 
     setErrors({});
   }, [visible, appointment]);
 
-  useEffect(() => {
-    if (visible && !workshopId && activeWorkshops.length === 1) setWorkshopId(activeWorkshops[0].id);
-  }, [visible, workshopId, activeWorkshops]);
-
   const submit = async () => {
     const next: Record<string, string> = {};
     if (!appointment) {
-      if (!workshopId) next.workshop = 'Seleccione a oficina.';
       if (!customer) next.customer = 'Seleccione o cliente.';
       if (!vehicleId) next.vehicle = 'Seleccione o veículo.';
     }
@@ -77,7 +67,7 @@ export function NewDiagnosticDialog({ visible, appointment, onDismiss }: Props) 
       const detail = await create.mutateAsync({
         ...(appointment
           ? { appointment: appointment.id }
-          : { workshop: workshopId!, customer: customer!.id, vehicle: vehicleId! }),
+          : { customer: customer!.id, vehicle: vehicleId! }),
         mileage_in: Number(mileage),
         mileage_override_reason: reason.trim() || undefined,
         customer_complaint: complaint.trim(),
@@ -121,19 +111,6 @@ export function NewDiagnosticDialog({ visible, appointment, onDismiss }: Props) 
               </View>
             ) : (
               <>
-                {activeWorkshops.length > 1 ? (
-                  <>
-                    <Text variant="labelLarge">Oficina</Text>
-                    <View style={styles.chips}>
-                      {activeWorkshops.map((w) => (
-                        <Chip key={w.id} icon="garage" selected={workshopId === w.id} showSelectedOverlay onPress={() => setWorkshopId(w.id)}>
-                          {w.name}
-                        </Chip>
-                      ))}
-                    </View>
-                    {errorText('workshop')}
-                  </>
-                ) : null}
                 <CustomerPicker
                   label="Cliente"
                   value={customer}

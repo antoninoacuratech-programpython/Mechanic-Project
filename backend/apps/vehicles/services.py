@@ -10,7 +10,6 @@ from apps.core.audit import audit
 from apps.core.exceptions import DomainError
 from apps.customers.models import Customer
 from apps.customers.services import ensure_customer_active
-from apps.tenants.models import Tenant
 
 from .models import MileageReading, MileageSource, Vehicle, VehicleOwnership
 
@@ -39,8 +38,8 @@ def _clean(data: dict) -> dict:
     return clean
 
 
-def _ensure_unique(tenant: Tenant, plate_normalized: str, vin: str, exclude_id=None) -> None:
-    others = Vehicle.objects.filter(tenant=tenant)
+def _ensure_unique(plate_normalized: str, vin: str, exclude_id=None) -> None:
+    others = Vehicle.objects.all()
     if exclude_id:
         others = others.exclude(id=exclude_id)
     existing = others.filter(plate_normalized=plate_normalized).select_related("customer").first()
@@ -69,7 +68,6 @@ def _save(vehicle: Vehicle) -> Vehicle:
 @transaction.atomic
 def create_vehicle(
     *,
-    tenant: Tenant,
     customer: Customer,
     current_mileage: int = 0,
     actor=None,
@@ -78,17 +76,16 @@ def create_vehicle(
 ) -> Vehicle:
     ensure_customer_active(customer)
     clean = _clean(data)
-    vehicle = Vehicle(tenant=tenant, customer=customer, **clean)
+    vehicle = Vehicle(customer=customer, **clean)
     vehicle.plate_normalized = normalize_plate(vehicle.plate)
-    _ensure_unique(tenant, vehicle.plate_normalized, vehicle.vin)
+    _ensure_unique(vehicle.plate_normalized, vehicle.vin)
     vehicle.current_mileage = current_mileage or 0
     _save(vehicle)
     VehicleOwnership.objects.create(
-        tenant=tenant, vehicle=vehicle, customer=customer, start_date=timezone.localdate()
+        vehicle=vehicle, customer=customer, start_date=timezone.localdate()
     )
     if vehicle.current_mileage:
         MileageReading.objects.create(
-            tenant=tenant,
             vehicle=vehicle,
             value=vehicle.current_mileage,
             source=MileageSource.MANUAL,
@@ -97,7 +94,6 @@ def create_vehicle(
     audit(
         "vehicle.created",
         request=request,
-        tenant=tenant,
         entity=vehicle,
         changes={"plate": vehicle.plate, "customer": str(customer.id)},
     )
@@ -108,7 +104,6 @@ def update_vehicle(*, vehicle: Vehicle, request=None, **data) -> Vehicle:
     clean = _clean(data)
     if "plate" in clean or "vin" in clean:
         _ensure_unique(
-            vehicle.tenant,
             normalize_plate(clean.get("plate", vehicle.plate)),
             clean.get("vin", vehicle.vin),
             exclude_id=vehicle.id,
@@ -122,7 +117,6 @@ def update_vehicle(*, vehicle: Vehicle, request=None, **data) -> Vehicle:
         audit(
             "vehicle.changed",
             request=request,
-            tenant=vehicle.tenant,
             entity=vehicle,
             changes={"fields": changed},
         )
@@ -139,15 +133,12 @@ def transfer_ownership(*, vehicle: Vehicle, customer: Customer, request=None) ->
     today = timezone.localdate()
     previous = vehicle.customer_id
     VehicleOwnership.objects.filter(vehicle=vehicle, end_date__isnull=True).update(end_date=today)
-    VehicleOwnership.objects.create(
-        tenant=vehicle.tenant, vehicle=vehicle, customer=customer, start_date=today
-    )
+    VehicleOwnership.objects.create(vehicle=vehicle, customer=customer, start_date=today)
     vehicle.customer = customer
     vehicle.save(update_fields=["customer", "updated_at"])
     audit(
         "vehicle.ownership_transferred",
         request=request,
-        tenant=vehicle.tenant,
         entity=vehicle,
         changes={"from": str(previous), "to": str(customer.id)},
     )
@@ -177,7 +168,6 @@ def record_mileage(
             details={"current": vehicle.current_mileage, "value": value},
         )
     reading = MileageReading.objects.create(
-        tenant=vehicle.tenant,
         vehicle=vehicle,
         value=value,
         source=source,
@@ -191,7 +181,6 @@ def record_mileage(
         audit(
             "vehicle.mileage_decreased",
             request=request,
-            tenant=vehicle.tenant,
             entity=vehicle,
             changes={"value": value, "reason": override_reason},
         )
@@ -206,7 +195,6 @@ def set_vehicle_active(*, vehicle: Vehicle, active: bool, request=None) -> Vehic
     audit(
         "vehicle.activated" if active else "vehicle.deactivated",
         request=request,
-        tenant=vehicle.tenant,
         entity=vehicle,
     )
     return vehicle

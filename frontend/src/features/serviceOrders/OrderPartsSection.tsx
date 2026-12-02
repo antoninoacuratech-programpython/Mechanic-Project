@@ -59,8 +59,8 @@ function MoveDialog({ order, move, onDismiss }: { order: ServiceOrderDetail; mov
           </Text>
           <Text style={styles.muted}>
             {issue
-              ? `Sai do stock de ${order.workshop.name}. Faltam aplicar ${formatQty(max)} de ${formatQty(move.line.quantity)} aprovadas.`
-              : `Voltam ao stock de ${order.workshop.name}. Aplicadas: ${formatQty(max)}.`}
+              ? `Sai do estoque. Faltam aplicar ${formatQty(max)} de ${formatQty(move.line.quantity)} aprovadas.`
+              : `Voltam ao estoque. Aplicadas: ${formatQty(max)}.`}
           </Text>
           <TextInput mode="outlined" dense label="Quantidade" keyboardType="decimal-pad" value={text} onChangeText={setQuantity} error={!valid} />
           {error ? <Text style={styles.error}>{error}</Text> : null}

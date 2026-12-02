@@ -24,15 +24,71 @@ def api_client() -> APIClient:
 def client_for():
     """Cliente autenticado com tokens reais (percorre a autenticação completa).
 
-    Não usa `force_authenticate`: esse atalho saltaria a resolução da empresa
-    activa e da membership, que é precisamente o que os testes têm de cobrir.
+    Não usa `force_authenticate`: esse atalho saltaria a verificação da versão
+    do token, que os testes de sessão têm de cobrir.
     """
     from apps.accounts.tokens import ClientType, issue_tokens
 
-    def make(user, membership=None) -> APIClient:
+    def make(user) -> APIClient:
         client = APIClient()
-        tokens = issue_tokens(user, membership, ClientType.MOBILE)
+        tokens = issue_tokens(user, ClientType.MOBILE)
         client.credentials(HTTP_AUTHORIZATION=f"Bearer {tokens.access}")
         return client
+
+    return make
+
+
+@pytest.fixture
+def oficina(db):
+    """A oficina, com IVA configurado (necessário para orçamentos)."""
+    from decimal import Decimal
+
+    from apps.core.models import Oficina
+
+    oficina = Oficina.get()
+    oficina.default_vat_rate = Decimal("14.00")
+    oficina.save()
+    return oficina
+
+
+@pytest.fixture
+def admin_user(db):
+    from apps.accounts.models import Role
+    from apps.accounts.tests.factories import UserFactory
+
+    return UserFactory(email="admin@oficina.ao", role=Role.ADMIN)
+
+
+@pytest.fixture
+def receptionist_user(db):
+    from apps.accounts.models import Role
+    from apps.accounts.tests.factories import UserFactory
+
+    return UserFactory(email="rececao@oficina.ao", role=Role.RECEPTIONIST)
+
+
+@pytest.fixture
+def mechanic_user(db):
+    """Utilizador com perfil Mecânico ligado a uma ficha de mecânico."""
+    from apps.accounts.models import Role
+    from apps.accounts.tests.factories import UserFactory
+    from apps.mechanics.models import Mechanic
+
+    user = UserFactory(email="mecanico@oficina.ao", role=Role.MECHANIC)
+    Mechanic.objects.create(user=user, full_name="Mecânico de Teste")
+    return user
+
+
+@pytest.fixture
+def as_role(client_for, admin_user, receptionist_user, mechanic_user):
+    """`as_role("ADMIN")` → cliente autenticado com esse perfil."""
+    users = {
+        "ADMIN": admin_user,
+        "RECEPTIONIST": receptionist_user,
+        "MECHANIC": mechanic_user,
+    }
+
+    def make(role: str) -> APIClient:
+        return client_for(users[role])
 
     return make

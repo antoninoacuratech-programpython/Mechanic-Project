@@ -27,37 +27,10 @@ export interface Paginated<T> {
   results: T[];
 }
 
-export type Role =
-  | 'OWNER'
-  | 'ADMIN'
-  | 'MANAGER'
-  | 'RECEPTIONIST'
-  | 'WORKSHOP_CHIEF'
-  | 'MECHANIC'
-  | 'FINANCE'
-  | 'CUSTOMER';
-
-export type StaffRole = Exclude<Role, 'CUSTOMER'>;
-
-export type TenantStatus = 'EM_TESTE' | 'ACTIVA' | 'SUSPENSA' | 'CANCELADA';
+/** Perfis da oficina (ADR-0019). */
+export type Role = 'ADMIN' | 'RECEPTIONIST' | 'MECHANIC';
 
 // --- Sessão -----------------------------------------------------------------
-
-export interface TenantSummary {
-  id: string;
-  trade_name: string;
-  slug: string;
-  status: TenantStatus;
-}
-
-export interface MembershipSummary {
-  id: string;
-  role: Role;
-  role_label: string;
-  all_workshops: boolean;
-  tenant: TenantSummary;
-  available: boolean;
-}
 
 export interface UserSummary {
   id: string;
@@ -65,14 +38,12 @@ export interface UserSummary {
   first_name: string;
   last_name: string;
   full_name: string;
-  is_platform_admin: boolean;
 }
 
 export interface Session {
   user: UserSummary;
-  active_membership: MembershipSummary | null;
-  memberships: MembershipSummary[];
-  requires_tenant_selection: boolean;
+  role: Role;
+  role_label: string;
   permissions: string[];
 }
 
@@ -84,137 +55,81 @@ export interface TokenResponse {
   session: Session;
 }
 
-export interface InvitationPreview {
-  company: string;
-  email: string;
-  role: Role;
-  role_label: string;
-  has_account: boolean;
-}
-
-// --- Oficinas ---------------------------------------------------------------
-
-export interface Workshop {
-  id: string;
-  name: string;
-  code: string;
-  address: string;
-  province: string;
-  municipality: string;
-  phone: string;
-  email: string;
-  is_headquarters: boolean;
-  is_active: boolean;
-  created_at: string;
-  updated_at: string;
-}
-
-export type WorkshopInput = Pick<
-  Workshop,
-  'name' | 'code' | 'address' | 'province' | 'municipality' | 'phone' | 'email'
-> & { is_headquarters?: boolean };
-
-// --- Equipa e convites ------------------------------------------------------
+// --- Equipa -----------------------------------------------------------------
 
 export interface TeamMember {
   id: string;
-  user: UserSummary;
-  role: StaffRole;
-  role_label: string;
-  all_workshops: boolean;
-  is_active: boolean;
-  created_at: string;
-}
-
-export type InvitationStatus = 'PENDENTE' | 'ACEITE' | 'REVOGADO' | 'EXPIRADO';
-
-export interface Invitation {
-  id: string;
   email: string;
-  role: StaffRole;
+  first_name: string;
+  last_name: string;
+  full_name: string;
+  phone: string;
+  role: Role;
   role_label: string;
-  all_workshops: boolean;
-  status: InvitationStatus;
-  expires_at: string;
-  invited_by: string | null;
-  accepted_at: string | null;
-  revoked_at: string | null;
+  is_active: boolean;
+  last_login: string | null;
   created_at: string;
 }
 
-export interface CreatedInvitation extends Invitation {
-  /** Só em desenvolvimento (DEBUG): link do convite, para testar sem e-mail. */
-  dev_invite_link: string | null;
+export interface TeamMemberCreateInput {
+  email: string;
+  password: string;
+  role: Role;
+  first_name: string;
+  last_name?: string;
+  phone?: string;
 }
 
-// --- Empresa e assinatura ---------------------------------------------------
+export interface TeamMemberUpdateInput {
+  role?: Role;
+  first_name?: string;
+  last_name?: string;
+  phone?: string;
+  /** Opcional: nova palavra-passe (termina as sessões do utilizador). */
+  password?: string;
+}
 
-export interface TenantSettings {
+// --- Oficina ----------------------------------------------------------------
+
+export interface Oficina {
+  name: string;
+  legal_name: string;
+  nif: string;
+  email: string;
+  phone: string;
+  address: string;
+  city: string;
+  province: string;
   currency: string;
   timezone: string;
-  locale: string;
   default_vat_rate: string | null;
   allow_negative_stock: boolean;
   quote_validity_days: number;
+  updated_at: string;
 }
 
-export interface Company {
-  id: string;
-  legal_name: string;
-  trade_name: string;
-  nif: string;
-  slug: string;
-  status: TenantStatus;
-  status_label: string;
-  email: string;
-  phone: string;
-  settings: TenantSettings;
+export type OficinaInput = Partial<Omit<Oficina, 'currency' | 'updated_at'>>;
+
+// --- Painéis ----------------------------------------------------------------
+
+export type PanelKind = 'admin' | 'reception' | 'mechanic';
+export type StatTone = 'success' | 'danger' | 'info' | 'warning' | 'neutral';
+
+export interface PanelStat {
+  key: string;
+  label: string;
+  value: number;
+  kind: 'count' | 'money';
+  tone: StatTone;
+  hint?: string;
 }
 
-export interface Plan {
-  id: string;
-  code: string;
-  name: string;
-  monthly_price: string;
-  trial_days: number;
-  max_workshops: number | null;
-  max_users: number | null;
-  max_orders_month: number | null;
-  max_storage_mb: number | null;
-  is_active: boolean;
-  created_at: string;
+export interface Panel {
+  panel: PanelKind;
+  title: string;
+  stats: PanelStat[];
 }
 
-export type SubscriptionStatus = 'TRIAL' | 'ACTIVE' | 'PAST_DUE' | 'SUSPENDED' | 'CANCELLED';
-
-export interface Subscription {
-  id: string;
-  plan: Plan;
-  status: SubscriptionStatus;
-  status_label: string;
-  trial_ends_at: string | null;
-  current_period_start: string | null;
-  current_period_end: string | null;
-  cancelled_at: string | null;
-}
-
-export interface SubscriptionWithUsage extends Subscription {
-  usage: Record<'max_workshops' | 'max_users' | 'max_orders_month' | 'max_storage_mb', number>;
-}
-
-export interface PlatformTenant {
-  id: string;
-  legal_name: string;
-  trade_name: string;
-  nif: string;
-  slug: string;
-  status: TenantStatus;
-  status_label: string;
-  email: string;
-  phone: string;
-  subscription: Subscription | null;
-  created_at: string;
-}
 
 // --- Clientes (Fase 3) ------------------------------------------------------
 
@@ -347,7 +262,6 @@ export interface MechanicSkill {
 
 export interface Mechanic {
   id: string;
-  workshop: { id: string; name: string; code: string };
   user: { id: string; full_name: string; email: string } | null;
   full_name: string;
   phone: string;
@@ -362,7 +276,6 @@ export interface Mechanic {
 }
 
 export interface MechanicInput {
-  workshop?: string;
   user?: string | null;
   full_name?: string;
   phone?: string;
@@ -408,7 +321,6 @@ export type AppointmentStatus =
 
 export interface Appointment {
   id: string;
-  workshop: { id: string; name: string };
   customer: { id: string; name: string; phone: string };
   vehicle: { id: string; plate: string; make: string; model: string };
   service: string;
@@ -426,7 +338,6 @@ export interface Appointment {
 }
 
 export interface AppointmentInput {
-  workshop?: string;
   customer?: string;
   vehicle?: string;
   service?: string;
@@ -467,7 +378,6 @@ export interface InspectionTemplate {
 
 export interface Diagnostic {
   id: string;
-  workshop: { id: string; name: string };
   customer: { id: string; name: string; phone: string };
   vehicle: { id: string; plate: string; make: string; model: string };
   appointment: string | null;
@@ -515,7 +425,6 @@ export interface DiagnosticDetail extends Diagnostic {
 
 export interface DiagnosticCreateInput {
   appointment?: string | null;
-  workshop?: string;
   customer?: string;
   vehicle?: string;
   performed_by?: string | null;
@@ -554,9 +463,14 @@ export type OrderStatus =
 export type Priority = 'BAIXA' | 'NORMAL' | 'ALTA' | 'URGENTE';
 export type TaskStatus = 'PENDENTE' | 'EM_CURSO' | 'PAUSADA' | 'CONCLUIDA';
 
+export interface ServiceCategory {
+  id: string;
+  name: string;
+}
+
 export interface CatalogItem {
   id: string;
-  category: { id: string; name: string } | null;
+  category: ServiceCategory | null;
   code: string;
   name: string;
   default_price: string;
@@ -605,7 +519,6 @@ interface Totals {
 }
 
 interface PartyRefs {
-  workshop: { id: string; name: string; code: string };
   customer: { id: string; name: string; phone: string; nif: string };
   vehicle: { id: string; plate: string; make: string; model: string };
 }
@@ -637,7 +550,6 @@ export interface QuoteDetail extends Quote {
 export interface QuoteCreateInput {
   service_order?: string;
   diagnostic?: string;
-  workshop?: string;
   customer?: string;
   vehicle?: string;
   valid_until?: string;
@@ -703,7 +615,6 @@ export interface ServiceOrderDetail extends ServiceOrder {
 
 export interface OrderCreateInput {
   diagnostic?: string;
-  workshop?: string;
   customer?: string;
   vehicle?: string;
   mileage_in?: number;
@@ -723,17 +634,9 @@ export type MovementType =
   | 'SAIDA'
   | 'AJUSTE_POS'
   | 'AJUSTE_NEG'
-  | 'TRANSF_SAIDA'
-  | 'TRANSF_ENTRADA'
   | 'DEVOLUCAO';
 export type ToolCondition = 'OPERACIONAL' | 'EM_REPARACAO' | 'AVARIADA' | 'ABATIDA';
 export type CountStatus = 'ABERTA' | 'FECHADA';
-
-export interface InvWorkshopRef {
-  id: string;
-  name: string;
-  code: string;
-}
 
 export interface InvPartRef {
   id: string;
@@ -756,26 +659,20 @@ export interface Part {
   brand: string;
   unit: Unit;
   unit_label: string;
-  average_cost: string;
+  /** Stock actual (só leitura: resulta dos movimentos). */
+  quantity: string;
+  /** Só para o Administrador (permissão inventory.cost). */
+  average_cost?: string;
   sale_price: string;
   min_stock: string;
-  is_active: boolean;
-  total_quantity: string | null;
-}
-
-export interface StockLevel {
-  id: string;
-  part: InvPartRef;
-  workshop: InvWorkshopRef;
-  quantity: string;
-  min_stock: string | null;
-  effective_min: string | null;
+  /** No mínimo ou abaixo dele. */
+  low_stock: boolean;
   location: string;
+  is_active: boolean;
 }
 
-export interface PartDetail extends Part {
-  levels: StockLevel[];
-}
+/** O detalhe da peça tem a mesma forma que a listagem. */
+export type PartDetail = Part;
 
 export interface PartInput {
   category?: string | null;
@@ -786,23 +683,23 @@ export interface PartInput {
   unit?: Unit;
   sale_price?: string;
   min_stock?: string;
+  location?: string;
   is_active?: boolean;
 }
 
 export interface StockMovement {
   id: string;
-  workshop: InvWorkshopRef;
   part: InvPartRef;
   movement_type: MovementType;
   movement_type_label: string;
   quantity: string;
   signed_quantity: string;
-  unit_cost: string | null;
+  /** Só para o Administrador (permissão inventory.cost). */
+  unit_cost?: string | null;
   balance_after: string;
   reference_type: string;
   reference_type_label: string;
   reference_id: string | null;
-  transfer_group_id: string | null;
   reason: string;
   created_by: string | null;
   created_at: string;
@@ -811,7 +708,6 @@ export interface StockMovement {
 
 export interface StockCount {
   id: string;
-  workshop: InvWorkshopRef;
   status: CountStatus;
   status_label: string;
   notes: string;
@@ -832,7 +728,6 @@ export interface StockCountDetail extends StockCount {
 
 export interface Tool {
   id: string;
-  workshop: InvWorkshopRef;
   code: string;
   name: string;
   condition: ToolCondition;
@@ -842,7 +737,6 @@ export interface Tool {
 }
 
 export interface ToolInput {
-  workshop?: string;
   code?: string;
   name?: string;
   condition?: ToolCondition;

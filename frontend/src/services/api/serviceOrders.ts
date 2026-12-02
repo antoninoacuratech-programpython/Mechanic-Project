@@ -10,6 +10,7 @@ import type {
   Quote,
   QuoteCreateInput,
   QuoteDetail,
+  ServiceCategory,
   ServiceOrder,
   ServiceOrderDetail,
 } from '@/types/api';
@@ -19,14 +20,31 @@ import { endpoints } from './endpoints';
 
 // --- Catálogo ------------------------------------------------------------------
 
-export function listCatalog(params: { search?: string; is_active?: boolean } = {}, signal?: AbortSignal) {
+export function listCatalog(
+  params: { search?: string; is_active?: boolean; category?: string } = {},
+  signal?: AbortSignal,
+) {
   return apiRequest<Paginated<CatalogItem>>(endpoints.catalog.items, {
     query: { page_size: 100, ...params },
     signal,
   });
 }
 
+export function listServiceCategories(signal?: AbortSignal) {
+  return apiRequest<Paginated<ServiceCategory>>(endpoints.catalog.categories, {
+    query: { page_size: 100 },
+    signal,
+  });
+}
+
+export function saveServiceCategory(id: string | undefined, name: string) {
+  return id
+    ? apiRequest<ServiceCategory>(endpoints.catalog.category(id), { method: 'PATCH', body: { name } })
+    : apiRequest<ServiceCategory>(endpoints.catalog.categories, { method: 'POST', body: { name } });
+}
+
 export interface CatalogInput {
+  category?: string | null;
   name?: string;
   code?: string;
   default_price?: string;

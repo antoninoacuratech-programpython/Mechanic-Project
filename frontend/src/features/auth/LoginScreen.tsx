@@ -114,7 +114,7 @@ export function LoginScreen() {
       hideTitle
       footer={
         <Text style={styles.help}>
-          Ainda não tem acesso? Peça um convite ao responsável da sua oficina.
+          Ainda não tem acesso? Peça ao administrador da oficina para criar o seu utilizador.
         </Text>
       }
     >

@@ -6,12 +6,10 @@ from apps.vehicles.services import normalize_plate
 
 
 class VehicleFactory(factory.django.DjangoModelFactory):
-    """Requer `tenant=` explícito; cria o cliente na mesma empresa."""
-
     class Meta:
         model = Vehicle
 
-    customer = factory.SubFactory(CustomerFactory, tenant=factory.SelfAttribute("..tenant"))
+    customer = factory.SubFactory(CustomerFactory)
     plate = factory.Sequence(lambda n: f"LD-{n:02d}-{n % 100:02d}-AB")
     plate_normalized = factory.LazyAttribute(lambda o: normalize_plate(o.plate))
     make = "Toyota"

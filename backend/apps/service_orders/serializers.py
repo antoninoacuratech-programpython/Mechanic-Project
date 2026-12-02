@@ -2,13 +2,12 @@ from decimal import Decimal
 
 from rest_framework import serializers
 
-from apps.core.fields import TenantScopedRelatedField
+from apps.core.fields import BulkListSerializer, BulkRelatedField, RelatedField
 from apps.customers.models import Customer
 from apps.diagnostics.models import Diagnostic
 from apps.inventory.models import Part
 from apps.mechanics.models import Mechanic
 from apps.vehicles.models import Vehicle
-from apps.workshops.models import Workshop
 
 from . import services
 from .models import (
@@ -27,11 +26,6 @@ from .models import (
 
 class _Ref(serializers.Serializer):
     id = serializers.UUIDField()
-
-
-class SoWorkshopRef(_Ref):
-    name = serializers.CharField()
-    code = serializers.CharField()
 
 
 class SoCustomerRef(_Ref):
@@ -82,9 +76,7 @@ class CatalogItemSerializer(serializers.ModelSerializer):
 
 
 class CatalogItemWriteSerializer(serializers.Serializer):
-    category = TenantScopedRelatedField(
-        queryset=ServiceCategory.objects.all(), required=False, allow_null=True
-    )
+    category = RelatedField(queryset=ServiceCategory.objects.all(), required=False, allow_null=True)
     code = serializers.CharField(max_length=20, required=False, allow_blank=True)
     name = serializers.CharField(max_length=150)
     default_price = serializers.DecimalField(max_digits=16, decimal_places=2, min_value=0)
@@ -115,13 +107,15 @@ class LineSerializer(serializers.Serializer):
 
 
 class LineWriteSerializer(serializers.Serializer):
-    """Preço e descrição vêm do catálogo quando omitidos; a taxa, da empresa."""
+    """Preço e descrição vêm do catálogo quando omitidos; a taxa, da oficina."""
 
     item_type = serializers.ChoiceField(choices=ItemType.choices)
-    service_item = TenantScopedRelatedField(
+    # Resolvidos em bloco para todas as linhas (BulkListSerializer): uma consulta por
+    # campo em vez de uma por linha; ids inexistentes/inactivos dão o mesmo erro.
+    service_item = BulkRelatedField(
         queryset=ServiceCatalogItem.objects.filter(is_active=True), required=False, allow_null=True
     )
-    part = TenantScopedRelatedField(
+    part = BulkRelatedField(
         queryset=Part.objects.filter(is_active=True), required=False, allow_null=True
     )
     description = serializers.CharField(max_length=200, required=False, allow_blank=True)
@@ -137,6 +131,9 @@ class LineWriteSerializer(serializers.Serializer):
     tax_rate = serializers.DecimalField(
         max_digits=5, decimal_places=2, min_value=0, max_value=100, required=False
     )
+
+    class Meta:
+        list_serializer_class = BulkListSerializer
 
 
 class OrderLineSerializer(LineSerializer):
@@ -162,7 +159,6 @@ _TOTALS = ["subtotal", "discount_total", "tax_total", "total"]
 
 
 class QuoteSerializer(serializers.ModelSerializer):
-    workshop = SoWorkshopRef(read_only=True)
     customer = SoCustomerRef(read_only=True)
     vehicle = SoVehicleRef(read_only=True)
     status_label = serializers.CharField(source="get_status_display", read_only=True)
@@ -176,7 +172,6 @@ class QuoteSerializer(serializers.ModelSerializer):
             "id",
             "number",
             "revision",
-            "workshop",
             "customer",
             "vehicle",
             "diagnostic",
@@ -211,17 +206,14 @@ class QuoteDetailSerializer(QuoteSerializer):
 
 
 class QuoteCreateSerializer(serializers.Serializer):
-    """Com `service_order` ou `diagnostic`, oficina/cliente/veículo vêm deles."""
+    """Com `service_order` ou `diagnostic`, cliente/veículo vêm deles."""
 
-    service_order = TenantScopedRelatedField(
+    service_order = RelatedField(
         queryset=ServiceOrder.objects.all(), required=False, allow_null=True
     )
-    diagnostic = TenantScopedRelatedField(
-        queryset=Diagnostic.objects.all(), required=False, allow_null=True
-    )
-    workshop = TenantScopedRelatedField(queryset=Workshop.objects.all(), required=False)
-    customer = TenantScopedRelatedField(queryset=Customer.objects.all(), required=False)
-    vehicle = TenantScopedRelatedField(queryset=Vehicle.objects.all(), required=False)
+    diagnostic = RelatedField(queryset=Diagnostic.objects.all(), required=False, allow_null=True)
+    customer = RelatedField(queryset=Customer.objects.all(), required=False)
+    vehicle = RelatedField(queryset=Vehicle.objects.all(), required=False)
     valid_until = serializers.DateField(required=False)
     notes = serializers.CharField(required=False, allow_blank=True)
     items = LineWriteSerializer(many=True, required=False)
@@ -244,9 +236,7 @@ class OrderFromQuoteSerializer(serializers.Serializer):
     mileage_in = serializers.IntegerField(min_value=0, required=False)
     priority = serializers.ChoiceField(choices=Priority.choices, required=False)
     promised_at = serializers.DateTimeField(required=False, allow_null=True)
-    responsible = TenantScopedRelatedField(
-        queryset=Mechanic.objects.all(), required=False, allow_null=True
-    )
+    responsible = RelatedField(queryset=Mechanic.objects.all(), required=False, allow_null=True)
 
 
 # --- Ordens de serviço -------------------------------------------------------------
@@ -283,10 +273,10 @@ class TaskSerializer(serializers.ModelSerializer):
 
 
 class TaskWriteSerializer(serializers.Serializer):
-    service_order = TenantScopedRelatedField(queryset=ServiceOrder.objects.all())
-    mechanic = TenantScopedRelatedField(queryset=Mechanic.objects.all())
+    service_order = RelatedField(queryset=ServiceOrder.objects.all())
+    mechanic = RelatedField(queryset=Mechanic.objects.all())
     title = serializers.CharField(max_length=200)
-    service_item = TenantScopedRelatedField(
+    service_item = RelatedField(
         queryset=ServiceCatalogItem.objects.all(), required=False, allow_null=True
     )
     estimated_hours = serializers.DecimalField(
@@ -295,7 +285,7 @@ class TaskWriteSerializer(serializers.Serializer):
 
 
 class TaskUpdateSerializer(serializers.Serializer):
-    mechanic = TenantScopedRelatedField(queryset=Mechanic.objects.all(), required=False)
+    mechanic = RelatedField(queryset=Mechanic.objects.all(), required=False)
     title = serializers.CharField(max_length=200, required=False)
     estimated_hours = serializers.DecimalField(
         max_digits=6, decimal_places=2, min_value=0, required=False, allow_null=True
@@ -328,7 +318,6 @@ class HistorySerializer(serializers.ModelSerializer):
 
 
 class OrderSerializer(serializers.ModelSerializer):
-    workshop = SoWorkshopRef(read_only=True)
     customer = SoCustomerRef(read_only=True)
     vehicle = SoVehicleRef(read_only=True)
     responsible = SoMechanicRef(read_only=True, allow_null=True)
@@ -340,7 +329,6 @@ class OrderSerializer(serializers.ModelSerializer):
         fields = [
             "id",
             "number",
-            "workshop",
             "customer",
             "vehicle",
             "diagnostic",
@@ -385,27 +373,23 @@ class OrderDetailSerializer(OrderSerializer):
         return sorted(services.MANUAL_TRANSITIONS[obj.status])
 
     def get_worked_hours(self, obj) -> str:
+        # Usa as tarefas prefetchadas (as mesmas do campo `tasks`): sem consulta extra.
         return str(services.order_worked_hours(obj))
 
 
 class OrderCreateSerializer(serializers.Serializer):
-    """Com `diagnostic`, oficina/cliente/veículo/quilometragem vêm do diagnóstico."""
+    """Com `diagnostic`, cliente/veículo/quilometragem vêm do diagnóstico."""
 
-    diagnostic = TenantScopedRelatedField(
-        queryset=Diagnostic.objects.all(), required=False, allow_null=True
-    )
-    workshop = TenantScopedRelatedField(queryset=Workshop.objects.all(), required=False)
-    customer = TenantScopedRelatedField(queryset=Customer.objects.all(), required=False)
-    vehicle = TenantScopedRelatedField(queryset=Vehicle.objects.all(), required=False)
+    diagnostic = RelatedField(queryset=Diagnostic.objects.all(), required=False, allow_null=True)
+    customer = RelatedField(queryset=Customer.objects.all(), required=False)
+    vehicle = RelatedField(queryset=Vehicle.objects.all(), required=False)
     mileage_in = serializers.IntegerField(min_value=0, max_value=5_000_000, required=False)
     mileage_override_reason = serializers.CharField(
         max_length=255, required=False, allow_blank=True
     )
     priority = serializers.ChoiceField(choices=Priority.choices, required=False)
     promised_at = serializers.DateTimeField(required=False, allow_null=True)
-    responsible = TenantScopedRelatedField(
-        queryset=Mechanic.objects.all(), required=False, allow_null=True
-    )
+    responsible = RelatedField(queryset=Mechanic.objects.all(), required=False, allow_null=True)
     customer_notes = serializers.CharField(required=False, allow_blank=True)
     internal_notes = serializers.CharField(required=False, allow_blank=True)
 
@@ -413,9 +397,7 @@ class OrderCreateSerializer(serializers.Serializer):
 class OrderUpdateSerializer(serializers.Serializer):
     priority = serializers.ChoiceField(choices=Priority.choices, required=False)
     promised_at = serializers.DateTimeField(required=False, allow_null=True)
-    responsible = TenantScopedRelatedField(
-        queryset=Mechanic.objects.all(), required=False, allow_null=True
-    )
+    responsible = RelatedField(queryset=Mechanic.objects.all(), required=False, allow_null=True)
     customer_notes = serializers.CharField(required=False, allow_blank=True)
     internal_notes = serializers.CharField(required=False, allow_blank=True)
 

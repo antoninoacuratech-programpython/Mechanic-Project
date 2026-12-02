@@ -6,7 +6,6 @@ import type {
   PartInput,
   StockCount,
   StockCountDetail,
-  StockLevel,
   StockMovement,
   Tool,
   ToolInput,
@@ -31,7 +30,9 @@ export interface PartListParams {
   search?: string;
   category?: string;
   is_active?: boolean;
-  workshop?: string;
+  /** Só peças no stock mínimo ou abaixo dele. */
+  low_stock?: boolean;
+  page_size?: number;
 }
 
 export function listParts(params: PartListParams = {}, signal?: AbortSignal) {
@@ -49,50 +50,28 @@ export function savePart(id: string | undefined, input: PartInput) {
 }
 
 export interface ReceiveInput {
-  workshop: string;
   quantity: string;
   unit_cost: string;
   reason?: string;
 }
 
 export interface AdjustInput {
-  workshop: string;
   delta: string;
   reason: string;
 }
 
-export interface TransferInput {
-  source: string;
-  target: string;
-  quantity: string;
-  reason?: string;
-}
-
-export interface LevelInput {
-  workshop: string;
-  min_stock?: string | null;
-  location?: string;
-}
-
 export type StockAction =
   | { action: 'receive'; input: ReceiveInput }
-  | { action: 'adjust'; input: AdjustInput }
-  | { action: 'transfer'; input: TransferInput }
-  | { action: 'level'; input: LevelInput };
+  | { action: 'adjust'; input: AdjustInput };
 
 export function runStockAction(partId: string, { action, input }: StockAction) {
   return apiRequest<PartDetail>(e.partAction(partId, action), { method: 'POST', body: input });
 }
 
-// --- Stock e movimentos ------------------------------------------------------------
-
-export function listLevels(params: { workshop?: string; low?: boolean; search?: string } = {}, signal?: AbortSignal) {
-  return apiRequest<Paginated<StockLevel>>(e.levels, { query: { page_size: 100, ...params }, signal });
-}
+// --- Movimentos ----------------------------------------------------------------------
 
 export interface MovementListParams {
   part?: string;
-  workshop?: string;
   type?: string;
 }
 
@@ -114,7 +93,7 @@ export function getCount(id: string, signal?: AbortSignal) {
   return apiRequest<StockCountDetail>(e.count(id), { signal });
 }
 
-export function openCount(input: { workshop: string; notes?: string }) {
+export function openCount(input: { notes?: string } = {}) {
   return apiRequest<StockCountDetail>(e.counts, { method: 'POST', body: input });
 }
 
@@ -128,7 +107,7 @@ export function closeCount(id: string) {
 
 // --- Ferramentas ---------------------------------------------------------------------
 
-export function listTools(params: { workshop?: string; condition?: string } = {}, signal?: AbortSignal) {
+export function listTools(params: { condition?: string } = {}, signal?: AbortSignal) {
   return apiRequest<Paginated<Tool>>(e.tools, { query: { page_size: 100, ...params }, signal });
 }
 

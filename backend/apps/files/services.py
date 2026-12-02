@@ -3,24 +3,20 @@
 Regras:
 - o tipo é identificado pelo **conteúdo** (assinatura dos primeiros bytes), nunca
   pela extensão ou pelo Content-Type enviado pelo cliente;
-- tamanho máximo 10 MB; contam para o limite de armazenamento do plano;
+- tamanho máximo 10 MB;
 - nome gerado (UUID): o nome original só fica nos metadados.
 """
 
 import logging
-import math
 import uuid
 
 from django.core.files.storage import default_storage
 from django.http import FileResponse
+from django.utils import timezone
 from rest_framework import serializers
 
-from apps.subscriptions.models import LimitKey
-from apps.subscriptions.services import ensure_within_limit
-from apps.tenants.models import Tenant
-
 from .models import StoredFile
-from .selectors import MB, storage_used_bytes
+from .selectors import MB
 
 logger = logging.getLogger(__name__)
 
@@ -47,9 +43,7 @@ def _invalid(message: str) -> serializers.ValidationError:
     return serializers.ValidationError({"file": [message]})
 
 
-def store_file(
-    *, tenant: Tenant, module: str, upload, actor=None, allowed=IMAGE_TYPES
-) -> StoredFile:
+def store_file(*, module: str, upload, actor=None, allowed=IMAGE_TYPES) -> StoredFile:
     """Valida e guarda `upload` (UploadedFile). Erros de validação em `file`."""
     if upload.size > MAX_BYTES:
         raise _invalid("O ficheiro excede o máximo de 10 MB.")
@@ -62,18 +56,13 @@ def store_file(
     if content_type is None or content_type not in allowed:
         raise _invalid("Tipo de ficheiro não permitido (use JPEG, PNG ou WEBP).")
 
-    # Limite do plano em MB (arredondado para cima).
-    used = storage_used_bytes(tenant)
-    adding = math.ceil((used + upload.size) / MB) - math.ceil(used / MB)
-    ensure_within_limit(tenant=tenant, key=LimitKey.STORAGE_MB, adding=adding)
-
     extension = _SIGNATURES[content_type][0]
+    today = timezone.localdate()
     path = default_storage.save(
-        f"tenants/{tenant.id}/{module}/{uuid.uuid4().hex}.{extension}", upload
+        f"{module}/{today:%Y}/{today:%m}/{uuid.uuid4().hex}.{extension}", upload
     )
     try:
         return StoredFile.objects.create(
-            tenant=tenant,
             module=module,
             path=path,
             original_name=(upload.name or "")[:255],
@@ -87,7 +76,7 @@ def store_file(
 
 
 def file_response(stored: StoredFile) -> FileResponse:
-    """Resposta com o conteúdo. Quem chama já verificou empresa e permissão.
+    """Resposta com o conteúdo. Quem chama já verificou a permissão.
 
     Em produção (Nginx) pode ser trocada por X-Accel-Redirect sem mudar a API.
     """
@@ -96,6 +85,13 @@ def file_response(stored: StoredFile) -> FileResponse:
     )
     response["Cache-Control"] = "private, max-age=3600"
     response["X-Content-Type-Options"] = "nosniff"
+    # Nome seguro (UUID) e conteúdo isolado: mesmo que um ficheiro malicioso passe
+    # a verificação de assinatura, o browser não executa scripts nem o liga à app.
+    extension = _SIGNATURES.get(stored.content_type, ("bin", None))[0]
+    disposition = "inline" if stored.content_type in IMAGE_TYPES else "attachment"
+    response["Content-Disposition"] = f'{disposition}; filename="{stored.pk}.{extension}"'
+    response["Content-Security-Policy"] = "default-src 'none'; img-src 'self'; sandbox"
+    response["Cross-Origin-Resource-Policy"] = "same-site"
     return response
 
 

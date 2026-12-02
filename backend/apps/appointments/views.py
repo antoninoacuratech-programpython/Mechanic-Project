@@ -14,7 +14,7 @@ from rest_framework.request import Request
 from rest_framework.response import Response
 
 from apps.accounts.permissions_registry import has_permission
-from apps.accounts.viewsets import TenantScopedViewSet
+from apps.accounts.viewsets import ScopedViewSet
 from apps.core.pagination import StandardPagination
 
 from . import selectors, services
@@ -23,16 +23,13 @@ from .serializers import AppointmentSerializer, AppointmentWriteSerializer, Tran
 
 TAG = "Agendamentos"
 _VIEW = (
-    "Permissão: appointments.view (todos excepto Financeiro). Só oficinas acessíveis; "
-    "o Mecânico vê apenas os agendamentos a si atribuídos."
+    "Permissão: appointments.view (toda a equipa). "
+    "O Mecânico vê apenas os agendamentos a si atribuídos."
 )
-_MANAGE = (
-    "Permissão: appointments.manage (Proprietário, Administrador, Gerente, Recepcionista, "
-    "Chefe de oficina)."
-)
+_MANAGE = "Permissão: appointments.manage (Administrador, Recepcionista)."
 _ERRORS = {
-    403: OpenApiResponse(description="PERMISSION_DENIED | TENANT_REQUIRED"),
-    404: OpenApiResponse(description="NOT_FOUND (inclui outras empresas e oficinas sem acesso)"),
+    403: OpenApiResponse(description="PERMISSION_DENIED"),
+    404: OpenApiResponse(description="NOT_FOUND"),
 }
 MAX_RANGE = timedelta(days=62)
 
@@ -58,7 +55,7 @@ def _parse(name: str, raw: str | None):
         summary="Listar agendamentos (calendário)",
         description=(
             f"{_VIEW} Intervalo `start_from`/`start_to` (ISO 8601, máx. 62 dias) para as vistas "
-            "dia/semana/mês; filtros `workshop`, `mechanic`, `status`, `vehicle`, `customer`. "
+            "dia/semana/mês; filtros `mechanic`, `status`, `vehicle`, `customer`. "
             "Ordenados por início; até 500 por página."
         ),
         parameters=[
@@ -66,7 +63,6 @@ def _parse(name: str, raw: str | None):
             for name in (
                 "start_from",
                 "start_to",
-                "workshop",
                 "mechanic",
                 "status",
                 "vehicle",
@@ -76,7 +72,7 @@ def _parse(name: str, raw: str | None):
     ),
     retrieve=extend_schema(tags=[TAG], summary="Detalhe de agendamento", description=_VIEW),
 )
-class AppointmentViewSet(mixins.ListModelMixin, mixins.RetrieveModelMixin, TenantScopedViewSet):
+class AppointmentViewSet(mixins.ListModelMixin, mixins.RetrieveModelMixin, ScopedViewSet):
     serializer_class = AppointmentSerializer
     pagination_class = CalendarPagination
     ordering = ["start_at"]
@@ -89,8 +85,8 @@ class AppointmentViewSet(mixins.ListModelMixin, mixins.RetrieveModelMixin, Tenan
         "transition": "appointments.manage",
     }
 
-    def scoped_queryset(self, tenant, membership):
-        queryset = selectors.appointments_for_membership(tenant=tenant, membership=membership)
+    def scoped_queryset(self, user):
+        queryset = selectors.appointments_for_user(user)
         params = self.request.query_params
         start_from = _parse("start_from", params.get("start_from"))
         start_to = _parse("start_to", params.get("start_to"))
@@ -101,7 +97,6 @@ class AppointmentViewSet(mixins.ListModelMixin, mixins.RetrieveModelMixin, Tenan
         if start_to:
             queryset = queryset.filter(start_at__lt=start_to)
         for param, field in (
-            ("workshop", "workshop_id"),
             ("mechanic", "assigned_mechanic_id"),
             ("vehicle", "vehicle_id"),
             ("customer", "customer_id"),
@@ -127,7 +122,7 @@ class AppointmentViewSet(mixins.ListModelMixin, mixins.RetrieveModelMixin, Tenan
         tags=[TAG],
         summary="Criar agendamento",
         description=(
-            f"{_MANAGE} O veículo tem de pertencer ao cliente e o responsável à oficina. "
+            f"{_MANAGE} O veículo tem de pertencer ao cliente e o responsável estar activo. "
             "409 APPOINTMENT_CONFLICTS (sobreposição, ausência ou fora do horário do "
             "responsável — `details.conflicts`): reenviar com `confirm_conflicts: true`."
         ),
@@ -136,7 +131,6 @@ class AppointmentViewSet(mixins.ListModelMixin, mixins.RetrieveModelMixin, Tenan
     )
     def create(self, request: Request) -> Response:
         appointment = services.create_appointment(
-            membership=self.membership,
             actor=request.user,
             request=request,
             **self._write_data(request),
@@ -156,7 +150,6 @@ class AppointmentViewSet(mixins.ListModelMixin, mixins.RetrieveModelMixin, Tenan
     def partial_update(self, request: Request, pk=None) -> Response:
         appointment = services.update_appointment(
             appointment=self.get_object(),
-            membership=self.membership,
             request=request,
             **self._write_data(request, partial=True),
         )
@@ -180,7 +173,7 @@ class AppointmentViewSet(mixins.ListModelMixin, mixins.RetrieveModelMixin, Tenan
         data.is_valid(raise_exception=True)
         to = data.validated_data["to"]
         if to == AppointmentStatus.CANCELADO and not has_permission(
-            self.membership.role, "appointments.cancel"
+            request.user.role, "appointments.cancel"
         ):
             raise PermissionDenied("Não tem permissão para cancelar agendamentos.")
         appointment = services.transition(

@@ -29,17 +29,9 @@ describe('formatação pt-AO', () => {
 
 function session(overrides: Partial<Session> = {}): Session {
   return {
-    user: { id: '1', email: 'a@x.ao', first_name: 'A', last_name: '', full_name: 'A', is_platform_admin: false },
-    active_membership: {
-      id: 'm',
-      role: 'OWNER',
-      role_label: 'Proprietário',
-      all_workshops: true,
-      available: true,
-      tenant: { id: 't', trade_name: 'Auto', slug: 'auto', status: 'ACTIVA' },
-    },
-    memberships: [],
-    requires_tenant_selection: false,
+    user: { id: '1', email: 'a@x.ao', first_name: 'A', last_name: '', full_name: 'A' },
+    role: 'ADMIN',
+    role_label: 'Administrador',
     permissions: [],
     ...overrides,
   };
@@ -66,22 +58,8 @@ describe('encaminhamento por estado de sessão', () => {
     expect(homeFor('signedOut', null)).toBe('/login');
   });
 
-  it('Super Administrador vai para a consola da plataforma', () => {
-    const admin = session({
-      user: { ...session().user, is_platform_admin: true },
-      active_membership: null,
-    });
-    expect(homeFor('signedIn', admin)).toBe('/platform/tenants');
-  });
-
-  it('várias empresas sem escolha vai para a selecção', () => {
-    expect(homeFor('signedIn', session({ requires_tenant_selection: true, active_membership: null }))).toBe(
-      '/select-tenant',
-    );
-  });
-
-  it('com empresa activa vai para o início', () => {
-    expect(homeFor('signedIn', session())).toBe('/home');
+  it.each(['ADMIN', 'RECEPTIONIST', 'MECHANIC'] as const)('%s vai para o painel inicial', (role) => {
+    expect(homeFor('signedIn', session({ role }))).toBe('/home');
   });
 });
 

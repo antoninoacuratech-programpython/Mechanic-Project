@@ -1,23 +1,23 @@
 """Diagnósticos (Tarefa 3.5): recepção, checklist, conclusão, fotografias, âmbito."""
 
 import pytest
+from django.apps import apps as django_apps
 from django.core.files.uploadedfile import SimpleUploadedFile
+from django.core.signals import request_finished
+from django.db import close_old_connections
 from django.urls import reverse
 
-from apps.accounts import services as account_services
 from apps.accounts.models import Role
 from apps.accounts.tests.factories import UserFactory
 from apps.appointments.models import AppointmentStatus
 from apps.appointments.tests.factories import AppointmentFactory
 from apps.customers.tests.factories import CustomerFactory
+from apps.diagnostics import services
 from apps.diagnostics.models import DiagnosticStatus, InspectionTemplate
+from apps.diagnostics.signals import create_default_template
 from apps.mechanics.tests.factories import MechanicFactory
-from apps.subscriptions.services import get_subscription
-from apps.tenants.tests.factories import TenantFactory
 from apps.vehicles.models import MileageReading
 from apps.vehicles.tests.factories import VehicleFactory
-from apps.workshops.models import WorkshopAccess
-from apps.workshops.tests.factories import WorkshopFactory
 
 from .factories import DiagnosticFactory, DiagnosticPhotoFactory
 
@@ -45,36 +45,22 @@ def media(settings, tmp_path):
     settings.MEDIA_ROOT = tmp_path
 
 
-@pytest.fixture
-def company():
-    return TenantFactory()
+@pytest.fixture(autouse=True)
+def default_template():
+    """A checklist por omissão (normalmente criada no `post_migrate`)."""
+    return services.ensure_default_template()
 
 
 @pytest.fixture
-def setup(company):
-    workshop = WorkshopFactory(tenant=company)
-    customer = CustomerFactory(tenant=company)
-    vehicle = VehicleFactory(tenant=company, customer=customer, current_mileage=40_000)
-    mechanic = MechanicFactory(tenant=company, workshop=workshop)
-    return {"workshop": workshop, "customer": customer, "vehicle": vehicle, "mechanic": mechanic}
-
-
-@pytest.fixture
-def as_role(company, client_for):
-    def make(role, workshops=None, user=None):
-        membership = account_services.add_membership(
-            tenant=company, user=user or UserFactory(), role=role, all_workshops=workshops is None
-        )
-        for item in workshops or []:
-            WorkshopAccess.objects.create(tenant=company, membership=membership, workshop=item)
-        return client_for(membership.user, membership)
-
-    return make
+def setup():
+    customer = CustomerFactory()
+    vehicle = VehicleFactory(customer=customer, current_mileage=40_000)
+    mechanic = MechanicFactory()
+    return {"customer": customer, "vehicle": vehicle, "mechanic": mechanic}
 
 
 def payload(setup, **extra):
     return {
-        "workshop": str(setup["workshop"].pk),
         "customer": str(setup["customer"].pk),
         "vehicle": str(setup["vehicle"].pk),
         "mileage_in": 41_250,
@@ -84,13 +70,25 @@ def payload(setup, **extra):
     }
 
 
-# --- Abertura ----------------------------------------------------------------------
+# --- Checklist por omissão ---------------------------------------------------------
 
 
-def test_new_company_has_default_checklist(company):
-    template = InspectionTemplate.objects.get(tenant=company)
+def test_default_checklist_exists():
+    template = InspectionTemplate.objects.get()
     assert template.name == "Inspecção geral"
     assert template.items.count() == 15
+
+
+def test_post_migrate_handler_is_idempotent():
+    config = django_apps.get_app_config("diagnostics")
+
+    create_default_template(sender=config)
+    create_default_template(sender=config)
+
+    assert InspectionTemplate.objects.count() == 1
+
+
+# --- Abertura ----------------------------------------------------------------------
 
 
 def test_open_diagnostic_records_mileage_and_symptoms(as_role, setup):
@@ -109,7 +107,7 @@ def test_open_diagnostic_records_mileage_and_symptoms(as_role, setup):
 
 
 def test_lower_mileage_requires_reason(as_role, setup):
-    client = as_role(Role.OWNER)
+    client = as_role(Role.ADMIN)
 
     refused = client.post(LIST, payload(setup, mileage_in=39_000))
     accepted = client.post(
@@ -120,19 +118,15 @@ def test_lower_mileage_requires_reason(as_role, setup):
     assert accepted.status_code == 201
 
 
-def test_vehicle_must_belong_to_customer(as_role, company, setup):
-    response = as_role(Role.OWNER).post(
-        LIST, payload(setup, vehicle=str(VehicleFactory(tenant=company).pk))
-    )
+def test_vehicle_must_belong_to_customer(as_role, setup):
+    response = as_role(Role.ADMIN).post(LIST, payload(setup, vehicle=str(VehicleFactory().pk)))
 
     assert response.status_code == 400
     assert "vehicle" in response.json()["error"]["fields"]
 
 
-def test_from_appointment_fills_data_and_starts_service(as_role, company, setup):
+def test_from_appointment_fills_data_and_starts_service(as_role, setup):
     appointment = AppointmentFactory(
-        tenant=company,
-        workshop=setup["workshop"],
         customer=setup["customer"],
         vehicle=setup["vehicle"],
         assigned_mechanic=setup["mechanic"],
@@ -156,38 +150,27 @@ def test_from_appointment_fills_data_and_starts_service(as_role, company, setup)
     assert second.status_code == 409 and code(second) == "APPOINTMENT_ALREADY_DIAGNOSED"
 
 
-def test_mechanic_opens_in_own_name_and_needs_profile(as_role, company, setup):
-    user = UserFactory()
-    setup["mechanic"].user = user
-    setup["mechanic"].save()
-    own = as_role(Role.MECHANIC, user=user)
-    without_profile = as_role(Role.MECHANIC)
+def test_mechanic_opens_in_own_name_and_needs_profile(as_role, client_for, mechanic_user, setup):
+    own = as_role(Role.MECHANIC)
+    without_profile = client_for(UserFactory(role=Role.MECHANIC))
 
     response = own.post(LIST, payload(setup))
     refused = without_profile.post(LIST, payload(setup))
 
     assert response.status_code == 201
-    assert response.json()["performed_by"]["id"] == str(setup["mechanic"].pk)
+    assert response.json()["performed_by"]["id"] == str(mechanic_user.mechanic_profile.pk)
     assert refused.status_code == 409 and code(refused) == "MECHANIC_PROFILE_REQUIRED"
-
-
-def test_finance_has_no_access(as_role):
-    assert as_role(Role.FINANCE).get(LIST).status_code == 403
 
 
 # --- Preenchimento e conclusão -----------------------------------------------------
 
 
-def test_fill_checklist_findings_and_conclude(as_role, company, setup):
+def test_fill_checklist_findings_and_conclude(as_role, setup, default_template):
     diagnostic = DiagnosticFactory(
-        tenant=company,
-        workshop=setup["workshop"],
-        customer=setup["customer"],
-        vehicle=setup["vehicle"],
-        template=InspectionTemplate.objects.get(tenant=company),
+        customer=setup["customer"], vehicle=setup["vehicle"], template=default_template
     )
     items = list(diagnostic.template.items.all()[:2])
-    client = as_role(Role.WORKSHOP_CHIEF)
+    client = as_role(Role.ADMIN)
 
     early = client.post(url(diagnostic, "conclude"))
     patched = client.patch(
@@ -220,33 +203,31 @@ def test_fill_checklist_findings_and_conclude(as_role, company, setup):
     assert locked.status_code == 409 and code(locked) == "DIAGNOSTIC_LOCKED"
 
 
-def test_results_only_accept_items_of_its_checklist(as_role, company, setup):
-    diagnostic = DiagnosticFactory(
-        tenant=company, template=InspectionTemplate.objects.get(tenant=company)
-    )
-    other = InspectionTemplate.objects.create(tenant=company, name="Outra")
-    foreign_item = other.items.create(tenant=company, group="X", label="Y")
+def test_results_only_accept_items_of_its_checklist(as_role, default_template):
+    diagnostic = DiagnosticFactory(template=default_template)
+    other = InspectionTemplate.objects.create(name="Outra")
+    foreign_item = other.items.create(group="X", label="Y")
 
-    response = as_role(Role.OWNER).patch(
+    response = as_role(Role.ADMIN).patch(
         url(diagnostic), {"results": [{"item": str(foreign_item.pk), "condition": "BOM"}]}
     )
 
     assert response.status_code == 400
 
 
-def test_reopen_only_for_management_and_chief(as_role, company):
-    diagnostic = DiagnosticFactory(tenant=company, status=DiagnosticStatus.CONCLUIDO)
+def test_reopen_only_for_admin(as_role):
+    diagnostic = DiagnosticFactory(status=DiagnosticStatus.CONCLUIDO)
 
     assert as_role(Role.RECEPTIONIST).post(url(diagnostic, "reopen")).status_code == 403
-    assert as_role(Role.WORKSHOP_CHIEF).post(url(diagnostic, "reopen")).status_code == 200
+    assert as_role(Role.ADMIN).post(url(diagnostic, "reopen")).status_code == 200
 
 
 # --- Fotografias -------------------------------------------------------------------
 
 
-def test_upload_view_and_remove_photo(as_role, company):
-    diagnostic = DiagnosticFactory(tenant=company)
-    client = as_role(Role.OWNER)
+def test_upload_view_and_remove_photo(as_role):
+    diagnostic = DiagnosticFactory()
+    client = as_role(Role.ADMIN)
     upload = SimpleUploadedFile("travoes.jpg", JPEG, content_type="image/jpeg")
 
     created = client.post(
@@ -260,14 +241,20 @@ def test_upload_view_and_remove_photo(as_role, company):
     assert content.status_code == 200
     assert content["Content-Type"] == "image/jpeg"
     assert b"".join(content.streaming_content) == JPEG
-    content.close()
+    # Fecha a resposta (o Windows não apaga ficheiros abertos) sem deixar o
+    # `request_finished` fechar a ligação à BD a meio do teste (PostgreSQL).
+    request_finished.disconnect(close_old_connections)
+    try:
+        content.close()
+    finally:
+        request_finished.connect(close_old_connections)
     removed = client.delete(reverse("diagnostics:photo-detail", kwargs={"pk": photo_id}))
     assert removed.status_code == 204
 
 
-def test_photo_type_is_checked_by_content_not_name(as_role, company):
-    diagnostic = DiagnosticFactory(tenant=company)
-    client = as_role(Role.OWNER)
+def test_photo_type_is_checked_by_content_not_name(as_role):
+    diagnostic = DiagnosticFactory()
+    client = as_role(Role.ADMIN)
     disguised = SimpleUploadedFile("foto.jpg", b"<script>alert(1)</script>" * 5, "image/jpeg")
     png = SimpleUploadedFile("sem-extensao", PNG, content_type="application/octet-stream")
 
@@ -279,39 +266,20 @@ def test_photo_type_is_checked_by_content_not_name(as_role, company):
     assert accepted.json()["content_type"] == "image/png"
 
 
-def test_photo_counts_for_plan_storage(as_role, company):
-    subscription = get_subscription(company)
-    subscription.plan.max_storage_mb = 0
-    subscription.plan.save()
-    diagnostic = DiagnosticFactory(tenant=company)
-    upload = SimpleUploadedFile("a.jpg", JPEG, content_type="image/jpeg")
-
-    response = as_role(Role.OWNER).post(
-        url(diagnostic, "photos"), {"file": upload}, format="multipart"
-    )
-
-    assert response.status_code == 403 and code(response) == "PLAN_LIMIT_REACHED"
-
-
 # --- Âmbito ------------------------------------------------------------------------
 
 
-def test_scope_by_workshop_and_mechanic(as_role, company, setup):
-    user = UserFactory()
-    setup["mechanic"].user = user
-    setup["mechanic"].save()
-    mine = DiagnosticFactory(
-        tenant=company, workshop=setup["workshop"], performed_by=setup["mechanic"]
-    )
-    unassigned = DiagnosticFactory(tenant=company, workshop=setup["workshop"])
-    elsewhere = DiagnosticFactory(tenant=company)
-    hidden_photo = DiagnosticPhotoFactory(tenant=company, diagnostic=elsewhere)
-    mechanic = as_role(Role.MECHANIC, user=user)
-    chief = as_role(Role.WORKSHOP_CHIEF, workshops=[setup["workshop"]])
+def test_mechanic_only_sees_own_diagnostics(as_role, mechanic_user):
+    mine = DiagnosticFactory(performed_by=mechanic_user.mechanic_profile)
+    unassigned = DiagnosticFactory()
+    hidden_photo = DiagnosticPhotoFactory(diagnostic=unassigned)
+    mechanic = as_role(Role.MECHANIC)
+    admin = as_role(Role.ADMIN)
 
     mechanic_ids = {d["id"] for d in mechanic.get(LIST).json()["results"]}
-    chief_ids = {d["id"] for d in chief.get(LIST).json()["results"]}
+    admin_ids = {d["id"] for d in admin.get(LIST).json()["results"]}
 
     assert mechanic_ids == {str(mine.pk)}
-    assert chief_ids == {str(mine.pk), str(unassigned.pk)}
-    assert chief.get(photo_url(hidden_photo, "content")).status_code == 404
+    assert admin_ids == {str(mine.pk), str(unassigned.pk)}
+    assert mechanic.get(url(unassigned)).status_code == 404
+    assert mechanic.get(photo_url(hidden_photo, "content")).status_code == 404

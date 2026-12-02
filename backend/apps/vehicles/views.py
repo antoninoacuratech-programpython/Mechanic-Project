@@ -10,7 +10,7 @@ from rest_framework.decorators import action
 from rest_framework.request import Request
 from rest_framework.response import Response
 
-from apps.accounts.viewsets import TenantScopedViewSet
+from apps.accounts.viewsets import ScopedViewSet
 
 from . import services
 from .models import Vehicle
@@ -26,13 +26,10 @@ from .serializers import (
 
 TAG = "Veículos"
 _VIEW = "Permissão: vehicles.view (toda a equipa)."
-_MANAGE = (
-    "Permissão: vehicles.manage (Proprietário, Administrador, Gerente, Recepcionista, "
-    "Chefe de oficina)."
-)
+_MANAGE = "Permissão: vehicles.manage (Administrador, Recepcionista)."
 _ERRORS = {
-    403: OpenApiResponse(description="PERMISSION_DENIED | TENANT_REQUIRED"),
-    404: OpenApiResponse(description="NOT_FOUND (inclui veículos de outras empresas)"),
+    403: OpenApiResponse(description="PERMISSION_DENIED"),
+    404: OpenApiResponse(description="NOT_FOUND"),
 }
 
 
@@ -54,7 +51,7 @@ _ERRORS = {
         responses={200: VehicleDetailSerializer, **_ERRORS},
     ),
 )
-class VehicleViewSet(mixins.ListModelMixin, mixins.RetrieveModelMixin, TenantScopedViewSet):
+class VehicleViewSet(mixins.ListModelMixin, mixins.RetrieveModelMixin, ScopedViewSet):
     serializer_class = VehicleSerializer
     ordering_fields = ["plate_normalized", "created_at", "make"]
     ordering = ["plate_normalized"]
@@ -69,8 +66,8 @@ class VehicleViewSet(mixins.ListModelMixin, mixins.RetrieveModelMixin, TenantSco
         "activate": "vehicles.deactivate",
     }
 
-    def scoped_queryset(self, tenant, membership):
-        queryset = Vehicle.objects.filter(tenant=tenant).select_related("customer")
+    def scoped_queryset(self, user):
+        queryset = Vehicle.objects.select_related("customer")
         if self.action == "retrieve":
             queryset = queryset.prefetch_related("ownerships__customer")
         params = self.request.query_params
@@ -85,8 +82,10 @@ class VehicleViewSet(mixins.ListModelMixin, mixins.RetrieveModelMixin, TenantSco
                 Q(make__icontains=term)
                 | Q(model__icontains=term)
                 | Q(customer__name__icontains=term)
-                | Q(vin__icontains=term.upper())
             )
+            # Chassis (VIN): só pelo início e com um fragmento significativo.
+            if len(term) >= 6:
+                query |= Q(vin__istartswith=term.upper())
             if plate:
                 query |= Q(plate_normalized__contains=plate)
             queryset = queryset.filter(query)
@@ -99,7 +98,7 @@ class VehicleViewSet(mixins.ListModelMixin, mixins.RetrieveModelMixin, TenantSco
         tags=[TAG],
         summary="Registar veículo",
         description=(
-            f"{_MANAGE} `customer` tem de ser cliente activo da empresa "
+            f"{_MANAGE} `customer` tem de ser um cliente activo "
             "(400 / 409 CUSTOMER_INACTIVE). "
             "409 VEHICLE_PLATE_EXISTS, 409 VEHICLE_VIN_EXISTS."
         ),
@@ -110,7 +109,7 @@ class VehicleViewSet(mixins.ListModelMixin, mixins.RetrieveModelMixin, TenantSco
         data = VehicleWriteSerializer(data=request.data, context={"request": request})
         data.is_valid(raise_exception=True)
         vehicle = services.create_vehicle(
-            tenant=self.tenant, actor=request.user, request=request, **data.validated_data
+            actor=request.user, request=request, **data.validated_data
         )
         return Response(VehicleSerializer(vehicle).data, status=status.HTTP_201_CREATED)
 
@@ -132,15 +131,15 @@ class VehicleViewSet(mixins.ListModelMixin, mixins.RetrieveModelMixin, TenantSco
     @extend_schema(
         tags=[TAG],
         summary="Transferir para outro cliente",
-        description="Permissão: vehicles.transfer (Proprietário, Administrador, Gerente, "
-        "Recepcionista). Mantém o histórico de proprietários.",
+        description="Permissão: vehicles.transfer (Administrador, Recepcionista). "
+        "Mantém o histórico de proprietários.",
         request=TransferSerializer,
         responses={200: VehicleDetailSerializer, **_ERRORS},
     )
     @action(detail=True, methods=["post"])
     def transfer(self, request: Request, pk=None) -> Response:
-        # Primeiro o objecto: um veículo de outra empresa responde 404 antes de
-        # qualquer validação do corpo (não revela que existe).
+        # Primeiro o objecto: um veículo inexistente responde 404 antes de
+        # qualquer validação do corpo.
         vehicle = self.get_object()
         data = TransferSerializer(data=request.data, context={"request": request})
         data.is_valid(raise_exception=True)
@@ -178,7 +177,7 @@ class VehicleViewSet(mixins.ListModelMixin, mixins.RetrieveModelMixin, TenantSco
     @extend_schema(
         tags=[TAG],
         summary="Desactivar veículo",
-        description="Permissão: vehicles.deactivate (Proprietário, Administrador, Gerente).",
+        description="Permissão: vehicles.deactivate (Administrador).",
         request=None,
         responses={200: VehicleSerializer, **_ERRORS},
     )

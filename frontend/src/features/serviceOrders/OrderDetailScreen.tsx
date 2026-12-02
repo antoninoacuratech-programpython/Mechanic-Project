@@ -151,7 +151,7 @@ function TaskRow({ task, canManage, onError }: { task: OrderTask; canManage: boo
   const work = useWorkOnTask();
   const remove = useDeleteTask();
   // O Mecânico só trabalha nas suas tarefas (o backend confirma).
-  const isMechanic = session?.active_membership?.role === 'MECHANIC';
+  const isMechanic = session?.role === 'MECHANIC';
   const mayWork = canWork && (!isMechanic || task.mechanic.user_id === session?.user.id);
   const act = (action: 'start' | 'pause' | 'complete') => work.mutateAsync({ id: task.id, action }).catch(onError);
   return (
@@ -189,7 +189,7 @@ function TaskRow({ task, canManage, onError }: { task: OrderTask; canManage: boo
 function TasksSection({ order }: { order: ServiceOrderDetail }) {
   const canManage = usePermission('tasks.manage');
   const create = useCreateTask();
-  const mechanics = useMechanics({ workshop: order.workshop.id, is_active: true });
+  const mechanics = useMechanics({ is_active: true });
   const { notifyError } = useFeedback();
   const [title, setTitle] = useState('');
   const [mechanicId, setMechanicId] = useState<string | null>(null);

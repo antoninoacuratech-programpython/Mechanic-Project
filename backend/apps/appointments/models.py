@@ -4,11 +4,10 @@ from django.conf import settings
 from django.db import models
 from django.db.models import F, Q
 
+from apps.core.models import BaseModel
 from apps.customers.models import Customer
 from apps.mechanics.models import Mechanic
-from apps.tenants.models import TenantOwnedModel
 from apps.vehicles.models import Vehicle
-from apps.workshops.models import Workshop
 
 
 class AppointmentStatus(models.TextChoices):
@@ -53,10 +52,7 @@ BLOCKING_STATUSES = (
 EDITABLE_STATUSES = (AppointmentStatus.AGENDADO, AppointmentStatus.CONFIRMADO)
 
 
-class Appointment(TenantOwnedModel):
-    workshop = models.ForeignKey(
-        Workshop, on_delete=models.PROTECT, related_name="appointments", verbose_name="oficina"
-    )
+class Appointment(BaseModel):
     customer = models.ForeignKey(
         Customer, on_delete=models.PROTECT, related_name="appointments", verbose_name="cliente"
     )
@@ -92,8 +88,9 @@ class Appointment(TenantOwnedModel):
         verbose_name_plural = "agendamentos"
         ordering = ["start_at"]
         indexes = [
-            models.Index(fields=["tenant", "workshop", "start_at"]),
+            models.Index(fields=["start_at"]),
             models.Index(fields=["assigned_mechanic", "start_at"]),
+            models.Index(fields=["status", "start_at"]),
         ]
         constraints = [
             models.CheckConstraint(

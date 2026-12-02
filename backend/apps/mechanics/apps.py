@@ -1,4 +1,5 @@
 from django.apps import AppConfig
+from django.db.models.signals import post_migrate
 
 
 class MechanicsConfig(AppConfig):
@@ -12,4 +13,10 @@ class MechanicsConfig(AppConfig):
     verbose_name = "Mecânicos"
 
     def ready(self) -> None:
-        from . import signals  # noqa: F401
+        from .signals import create_default_specialties
+
+        post_migrate.connect(
+            create_default_specialties,
+            sender=self,
+            dispatch_uid="mechanics_default_specialties",
+        )

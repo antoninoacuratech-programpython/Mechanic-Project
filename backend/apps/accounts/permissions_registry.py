@@ -1,83 +1,84 @@
 """Registo único de permissões (RBAC) — fonte de verdade da autorização.
 
 Cada permissão é um código `<domínio>.<acção>` associado aos perfis que a
-detêm, conforme a matriz de 02_FUNCTIONAL_ARCHITECTURE.md §3. Os endpoints
-declaram o código exigido por acção; nunca verificam perfis directamente.
-
-Novas permissões entram aqui com a fase que as usa.
+detêm. Os endpoints declaram o código exigido por acção; nunca verificam
+perfis directamente. Três perfis (ADR-0019): Administrador, Recepcionista e
+Mecânico.
 """
 
-from .models import STAFF_ROLES, Role
+from .models import Role
 
-_COMPANY_ADMINS = frozenset({Role.OWNER, Role.ADMIN})
-# Gestão da empresa/oficinas (inclui Gerente).
-_MANAGEMENT = _COMPANY_ADMINS | {Role.MANAGER}
-# Atendimento: quem regista clientes e veículos ao balcão.
-_FRONT_DESK = _MANAGEMENT | {Role.RECEPTIONIST}
+ALL = frozenset(Role.values)
+ADMIN = frozenset({Role.ADMIN})
+# Atendimento: quem regista clientes, veículos, orçamentos e entregas ao balcão.
+FRONT_DESK = frozenset({Role.ADMIN, Role.RECEPTIONIST})
+# Oficina: quem executa e acompanha o trabalho técnico.
+WORKSHOP = frozenset({Role.ADMIN, Role.MECHANIC})
 
 PERMISSIONS: dict[str, frozenset[str]] = {
-    # Empresa (dados da própria empresa)
-    "tenant.view": STAFF_ROLES,
-    "tenant.change": _COMPANY_ADMINS,
-    # Assinatura própria (consulta; alterações são feitas pela plataforma)
-    "subscription.view": _COMPANY_ADMINS,
-    # Equipa e convites. Nota: a matriz (02 §3) prevê leitura por Gerente/Chefe limitada às
-    # suas oficinas; fica para quando existir a ligação mecânico-oficina (Fase 3).
-    "users.view": _COMPANY_ADMINS,
-    "users.manage": _COMPANY_ADMINS,
-    # Oficinas / filiais
-    "workshops.view": STAFF_ROLES,
-    "workshops.manage": _COMPANY_ADMINS,
-    # Clientes (Fase 3)
-    "customers.view": STAFF_ROLES,
-    "customers.manage": _FRONT_DESK,
-    "customers.deactivate": _MANAGEMENT,
-    # Veículos (Fase 3)
-    "vehicles.view": STAFF_ROLES,
-    "vehicles.manage": _FRONT_DESK | {Role.WORKSHOP_CHIEF},
-    "vehicles.transfer": _FRONT_DESK,
-    "vehicles.mileage": STAFF_ROLES,
-    "vehicles.deactivate": _MANAGEMENT,
-    # Mecânicos (Fase 3). Dados limitados às oficinas acessíveis da membership.
-    "mechanics.view": STAFF_ROLES,
-    "mechanics.manage": _MANAGEMENT | {Role.WORKSHOP_CHIEF},
-    "mechanics.absences": _MANAGEMENT | {Role.WORKSHOP_CHIEF},
-    "mechanics.deactivate": _MANAGEMENT,
-    # Custo/hora do mecânico: dado interno (margens), só gestão e financeiro.
-    "mechanics.cost": _MANAGEMENT | {Role.FINANCE},
-    "specialties.manage": _MANAGEMENT,
-    # Agendamentos (Fase 3). Oficinas acessíveis; o Mecânico só vê os seus (selector).
-    "appointments.view": STAFF_ROLES - {Role.FINANCE},
-    "appointments.manage": _FRONT_DESK | {Role.WORKSHOP_CHIEF},
-    "appointments.cancel": _FRONT_DESK,
-    # Diagnósticos (Fase 3). Oficinas acessíveis; o Mecânico só os que realiza (selector).
-    "diagnostics.view": STAFF_ROLES - {Role.FINANCE},
-    "diagnostics.manage": _FRONT_DESK | {Role.WORKSHOP_CHIEF, Role.MECHANIC},
-    "diagnostics.reopen": _MANAGEMENT | {Role.WORKSHOP_CHIEF},
-    "inspection_templates.manage": _MANAGEMENT | {Role.WORKSHOP_CHIEF},
-    # Catálogo de serviços (Fase 3)
-    "catalog.view": STAFF_ROLES,
-    "catalog.manage": _MANAGEMENT,
-    # Orçamentos (Fase 3). Oficinas acessíveis; o Mecânico só os das suas OS (selector).
-    "quotes.view": STAFF_ROLES,
-    "quotes.manage": _FRONT_DESK | {Role.WORKSHOP_CHIEF},
-    "quotes.decide": _FRONT_DESK,
-    # Ordens de serviço (02 §5.1 — permissões por estado de destino)
-    "service_orders.view": STAFF_ROLES,
-    "service_orders.manage": _FRONT_DESK | {Role.WORKSHOP_CHIEF},
-    "service_orders.execute": _MANAGEMENT | {Role.WORKSHOP_CHIEF},
-    "service_orders.deliver": _FRONT_DESK,
-    "service_orders.cancel": _MANAGEMENT | {Role.WORKSHOP_CHIEF},
-    "service_orders.reopen": _MANAGEMENT,
-    # Tarefas da OS: atribuição pela chefia; o Mecânico regista trabalho nas suas.
-    "tasks.manage": _MANAGEMENT | {Role.WORKSHOP_CHIEF},
-    "tasks.work": _MANAGEMENT | {Role.WORKSHOP_CHIEF, Role.MECHANIC},
-    # Inventário (Fase 4). Stock só das oficinas acessíveis.
-    "inventory.view": STAFF_ROLES,
-    "inventory.manage": _MANAGEMENT,
-    "inventory.adjust": _MANAGEMENT,
-    # Requisitar peças para OS (Chefe e Mecânico — matriz 02 §3).
-    "inventory.issue": _MANAGEMENT | {Role.WORKSHOP_CHIEF, Role.MECHANIC},
+    # Dados da oficina
+    "oficina.view": ALL,
+    "oficina.change": ADMIN,
+    # Painéis de indicadores (o Administrador vê também os de Recepção e Mecânico)
+    "dashboard.admin": ADMIN,
+    "dashboard.reception": FRONT_DESK,
+    "dashboard.mechanic": WORKSHOP,
+    # Equipa (mecânicos e recepcionistas com acesso ao sistema)
+    "users.view": ADMIN,
+    "users.manage": ADMIN,
+    # Clientes
+    "customers.view": ALL,
+    "customers.manage": FRONT_DESK,
+    "customers.deactivate": ADMIN,
+    # Veículos
+    "vehicles.view": ALL,
+    "vehicles.manage": FRONT_DESK,
+    "vehicles.transfer": FRONT_DESK,
+    "vehicles.mileage": ALL,
+    "vehicles.deactivate": ADMIN,
+    # Mecânicos
+    "mechanics.view": ALL,
+    "mechanics.manage": ADMIN,
+    "mechanics.absences": ADMIN,
+    "mechanics.deactivate": ADMIN,
+    # Custo/hora do mecânico: dado interno (margens).
+    "mechanics.cost": ADMIN,
+    "specialties.manage": ADMIN,
+    # Agendamentos. O Mecânico só vê os seus (selector).
+    "appointments.view": ALL,
+    "appointments.manage": FRONT_DESK,
+    "appointments.cancel": FRONT_DESK,
+    # Diagnósticos. O Mecânico só os que realiza (selector).
+    "diagnostics.view": ALL,
+    "diagnostics.manage": ALL,
+    "diagnostics.reopen": ADMIN,
+    "inspection_templates.manage": ADMIN,
+    # Tipos de serviço (catálogo)
+    "catalog.view": ALL,
+    "catalog.manage": ADMIN,
+    # Orçamentos. O Mecânico só os seus (selector) e pode abri-los.
+    "quotes.view": ALL,
+    "quotes.manage": ALL,
+    "quotes.decide": FRONT_DESK,
+    # Serviços / ordens de serviço
+    "service_orders.view": ALL,
+    "service_orders.manage": FRONT_DESK,
+    "service_orders.execute": ALL,
+    "service_orders.deliver": FRONT_DESK,
+    "service_orders.cancel": FRONT_DESK,
+    "service_orders.reopen": ADMIN,
+    # Tarefas do serviço: atribuição pela recepção/administração; o Mecânico
+    # regista trabalho nas suas.
+    "tasks.manage": FRONT_DESK,
+    "tasks.work": ALL,
+    # Produtos e estoque
+    "inventory.view": ALL,
+    "inventory.manage": ADMIN,
+    "inventory.adjust": ADMIN,
+    # Custo das peças (custo médio e custo de entrada): dado interno (margens).
+    "inventory.cost": ADMIN,
+    # Requisitar peças para um serviço.
+    "inventory.issue": ALL,
 }
 
 

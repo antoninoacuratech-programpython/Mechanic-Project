@@ -16,7 +16,6 @@ import { StatusChip } from '@/components/StatusChip';
 import { usePermission } from '@/contexts/AuthContext';
 import { CustomerPicker } from '@/features/customers/CustomerPicker';
 import { useVehicles } from '@/features/vehicles/queries';
-import { useWorkshops } from '@/features/workshops/queries';
 import { useDebounced } from '@/hooks/useDebounced';
 import { ApiError, getErrorMessage } from '@/services/api/errors';
 import { colors, spacing, statusColors, type StatusTone } from '@/theme/tokens';
@@ -57,8 +56,6 @@ type Filter = keyof typeof FILTERS;
 export function NewOrderDialog({ visible, onDismiss }: { visible: boolean; onDismiss: () => void }) {
   const router = useRouter();
   const create = useCreateOrder();
-  const workshops = useWorkshops('');
-  const [workshopId, setWorkshopId] = useState<string | null>(null);
   const [customer, setCustomer] = useState<CustomerRef | null>(null);
   const [vehicleId, setVehicleId] = useState<string | null>(null);
   const [mileage, setMileage] = useState('');
@@ -67,7 +64,6 @@ export function NewOrderDialog({ visible, onDismiss }: { visible: boolean; onDis
   const [reason, setReason] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const vehicles = useVehicles({ customer: customer?.id, is_active: true }, Boolean(customer));
-  const active = (workshops.data?.results ?? []).filter((w) => w.is_active);
   const vehicle = vehicles.data?.results.find((v) => v.id === vehicleId);
 
   useEffect(() => {
@@ -79,20 +75,15 @@ export function NewOrderDialog({ visible, onDismiss }: { visible: boolean; onDis
     setNotes('');
     setReason(null);
     setError(null);
-    setWorkshopId(null);
   }, [visible]);
-  useEffect(() => {
-    if (visible && !workshopId && active.length === 1) setWorkshopId(active[0].id);
-  }, [visible, workshopId, active]);
 
-  const ready = workshopId && customer && vehicleId && /^\d+$/.test(mileage.trim());
+  const ready = customer && vehicleId && /^\d+$/.test(mileage.trim());
 
   const submit = async () => {
     if (!ready) return;
     setError(null);
     try {
       const order = await create.mutateAsync({
-        workshop: workshopId!,
         customer: customer!.id,
         vehicle: vehicleId!,
         mileage_in: Number(mileage),
@@ -117,15 +108,6 @@ export function NewOrderDialog({ visible, onDismiss }: { visible: boolean; onDis
         <Dialog.Title>Abrir ordem de serviço</Dialog.Title>
         <Dialog.ScrollArea style={styles.scrollArea}>
           <ScrollView contentContainerStyle={styles.dialogContent} keyboardShouldPersistTaps="handled">
-            {active.length > 1 ? (
-              <View style={styles.chips}>
-                {active.map((w) => (
-                  <Chip key={w.id} icon="garage" selected={workshopId === w.id} showSelectedOverlay onPress={() => setWorkshopId(w.id)}>
-                    {w.name}
-                  </Chip>
-                ))}
-              </View>
-            ) : null}
             <CustomerPicker label="Cliente" value={customer} onChange={(c) => { setCustomer(c); setVehicleId(null); }} />
             {customer ? (
               <View style={styles.chips}>
