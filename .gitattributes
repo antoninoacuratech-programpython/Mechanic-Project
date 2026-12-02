@@ -1,0 +1,7 @@
+# Normalização de fins de linha. Os scripts de shell correm em contentores
+# Linux e falham com CRLF (comum em checkouts no Windows).
+* text=auto
+*.sh text eol=lf
+Dockerfile text eol=lf
+*.png binary
+*.jpg binary

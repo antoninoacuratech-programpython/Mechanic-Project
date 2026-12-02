@@ -1,0 +1,74 @@
+# Ambiente de DESENVOLVIMENTO do SysMach.
+# Produção usa configuração própria (Fase 7, infrastructure/).
+#
+# Uso:
+#   cp .env.example .env && cp backend/.env.example backend/.env
+#   docker compose up --build
+#
+# O frontend (Expo) corre fora do Docker: o servidor de desenvolvimento
+# precisa de ser acessível pelos telemóveis na rede local (ver README).
+
+name: mecanicapro
+
+x-backend-common: &backend-common
+  build:
+    context: ./backend
+    target: dev
+  env_file:
+    - ./backend/.env
+  environment:
+    DATABASE_URL: postgres://${POSTGRES_USER:?defina POSTGRES_USER no .env}:${POSTGRES_PASSWORD:?defina POSTGRES_PASSWORD no .env}@db:5432/${POSTGRES_DB:?defina POSTGRES_DB no .env}
+    REDIS_URL: redis://redis:6379/0
+    CELERY_BROKER_URL: redis://redis:6379/1
+  volumes:
+    - ./backend:/app
+  depends_on:
+    db:
+      condition: service_healthy
+    redis:
+      condition: service_healthy
+
+services:
+  db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB}
+      POSTGRES_USER: ${POSTGRES_USER}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+    ports:
+      - "${POSTGRES_PORT:-5432}:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  redis:
+    image: redis:7-alpine
+    ports:
+      - "${REDIS_PORT:-6379}:6379"
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  backend:
+    <<: *backend-common
+    command: ["/app/scripts/entrypoint.sh", "runserver"]
+    ports:
+      - "${BACKEND_PORT:-8000}:8000"
+
+  worker:
+    <<: *backend-common
+    command: ["celery", "-A", "config", "worker", "--loglevel=info"]
+
+  beat:
+    <<: *backend-common
+    # Ficheiro de estado fora da pasta do código montada.
+    command: ["celery", "-A", "config", "beat", "--loglevel=info", "--schedule=/tmp/celerybeat-schedule"]
+
+volumes:
+  postgres_data:

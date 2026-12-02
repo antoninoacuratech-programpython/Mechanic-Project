@@ -1,0 +1,47 @@
+# Segredos e ambientes locais
+.env
+.demo_credentials.json
+.env.*
+!.env.example
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+.coverage
+htmlcov/
+coverage.xml
+
+# Django
+backend/media/*
+!backend/media/.gitkeep
+backend/static/*
+!backend/static/.gitkeep
+*.sqlite3
+*.sqlite3-shm
+*.sqlite3-wal
+
+# Node / Expo
+node_modules/
+.expo/
+dist/
+web-build/
+frontend/coverage/
+*.tsbuildinfo
+expo-env.d.ts
+
+# Builds nativos (gerados por expo prebuild)
+frontend/android/
+frontend/ios/
+
+# Sistema / editores
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
+*.log
+.superadmin_credentials.json
