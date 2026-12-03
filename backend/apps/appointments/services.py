@@ -51,7 +51,7 @@ def _validate(values: dict) -> None:
 
 
 def _conflicts(values: dict, exclude_id=None) -> list[dict]:
-    """Avisos de agenda do responsável (RF-APP-04): sobreposição, ausência, fora do horário."""
+    """Avisos de agenda do responsável: sobreposição, ausência, fora do horário."""
     mechanic = values.get("assigned_mechanic")
     if mechanic is None:
         return []
@@ -131,7 +131,10 @@ def update_appointment(
 
 
 def transition(*, appointment: Appointment, to: str, reason: str = "", request=None) -> Appointment:
-    """Muda o estado segundo §5.3. Cancelar exige motivo; "não compareceu" só após o início."""
+    """Muda o estado segundo as transições permitidas.
+
+    Cancelar exige motivo; "não compareceu" só após o início.
+    """
     current = appointment.status
     if to not in TRANSITIONS[current]:
         raise DomainError(

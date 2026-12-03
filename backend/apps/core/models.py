@@ -1,7 +1,7 @@
-"""Modelos abstractos comuns (04_DATABASE_DESIGN.md §1).
+"""Modelos abstractos comuns.
 
 `core` não depende de nenhum módulo de domínio. O sistema gere uma única
-oficina (ADR-0019): os dados e as configurações dessa oficina vivem no
+oficina: os dados e as configurações dessa oficina vivem no
 singleton `Oficina`.
 """
 
@@ -14,7 +14,7 @@ from django.db import models
 
 
 class UUIDModel(models.Model):
-    """Chave primária UUID v4, também usada como identificador público (ADR-0004)."""
+    """Chave primária UUID v4, também usada como identificador público."""
 
     id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
 
@@ -23,7 +23,7 @@ class UUIDModel(models.Model):
 
 
 class TimeStampedModel(models.Model):
-    """Datas de criação e actualização, sempre em UTC (RNF-24)."""
+    """Datas de criação e actualização, sempre em UTC."""
 
     created_at = models.DateTimeField("criado em", auto_now_add=True)
     updated_at = models.DateTimeField("actualizado em", auto_now=True)
@@ -40,7 +40,7 @@ class BaseModel(UUIDModel, TimeStampedModel):
 
 
 class AuditLog(UUIDModel):
-    """Registo de auditoria de operações críticas (RF-AUD-01..03, ADR-0013).
+    """Registo de auditoria de operações críticas.
 
     Apenas inserção: a aplicação não edita nem apaga registos. `actor_id` é um
     UUID sem chave estrangeira — `core` não depende de outras apps e o registo
@@ -105,7 +105,7 @@ class Oficina(models.Model):
     timezone = models.CharField(
         "fuso horário", max_length=64, default="Africa/Luanda", validators=[validate_timezone]
     )
-    # ADR-0008: a taxa de IVA nunca é fixada no código. Vazia até ser configurada;
+    # A taxa de IVA nunca é fixada no código. Vazia até ser configurada;
     # a emissão de orçamentos exige que esteja definida.
     default_vat_rate = models.DecimalField(
         "taxa de IVA por omissão (%)",
@@ -150,7 +150,7 @@ class Oficina(models.Model):
 
 
 class DocumentSequence(BaseModel):
-    """Contador anual de números de documento (ADR-0009): OS, orçamentos…"""
+    """Contador anual de números de documento: OS, orçamentos…"""
 
     doc_type = models.CharField("tipo de documento", max_length=20)
     year = models.PositiveSmallIntegerField("ano")

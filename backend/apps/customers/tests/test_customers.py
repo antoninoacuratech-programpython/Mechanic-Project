@@ -1,4 +1,4 @@
-"""Clientes (Tarefa 3.1)."""
+"""Clientes."""
 
 import pytest
 from django.urls import reverse

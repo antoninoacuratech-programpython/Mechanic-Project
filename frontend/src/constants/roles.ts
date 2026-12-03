@@ -1,6 +1,6 @@
 import type { Role } from '@/types/api';
 
-/** Perfis da oficina (ADR-0019). */
+/** Perfis da oficina. */
 export const ROLES: { value: Role; label: string; description: string }[] = [
   { value: 'ADMIN', label: 'Administrador', description: 'Acesso total: cadastros, equipa, produtos e dados da oficina.' },
   { value: 'RECEPTIONIST', label: 'Recepcionista', description: 'Clientes, veículos, orçamentos, serviços e entregas.' },

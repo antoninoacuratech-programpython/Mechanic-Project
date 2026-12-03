@@ -1,4 +1,4 @@
-"""Agendamentos (RF-APP-01..05). Ciclo de vida em 02_FUNCTIONAL_ARCHITECTURE.md §5.3."""
+"""Agendamentos e o seu ciclo de vida."""
 
 from django.conf import settings
 from django.db import models
@@ -19,7 +19,7 @@ class AppointmentStatus(models.TextChoices):
     NAO_COMPARECEU = "NAO_COMPARECEU", "Não compareceu"
 
 
-# Transições permitidas (§5.3). Estados finais não têm saída.
+# Transições permitidas. Estados finais não têm saída.
 TRANSITIONS: dict[str, frozenset[str]] = {
     AppointmentStatus.AGENDADO: frozenset(
         {

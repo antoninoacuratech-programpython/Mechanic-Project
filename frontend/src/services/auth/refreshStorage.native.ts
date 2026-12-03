@@ -1,6 +1,6 @@
 /**
  * Mobile: refresh token no armazenamento seguro do aparelho
- * (Keychain no iOS, Keystore no Android) — especificação §10, ADR-0007.
+ * (Keychain no iOS, Keystore no Android).
  */
 import * as SecureStore from 'expo-secure-store';
 

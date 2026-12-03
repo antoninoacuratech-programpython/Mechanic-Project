@@ -1,5 +1,5 @@
 /**
- * Estrutura da aplicação autenticada — SysMach (GUIA-DE-ESTILO.md §3):
+ * Estrutura da aplicação autenticada — SysMach:
  * - ≥ 1200 px: sidebar grafite de 280 px (logo, utilizador, menu por grupos, plano);
  * - 1024–1199 px: sidebar recolhida de 80 px (só ícones);
  * - < 1024 px: barra superior grafite com menu deslizante.

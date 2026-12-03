@@ -1,4 +1,4 @@
-"""Inventário (Tarefa 4.1): motor de movimentos, custo médio, contagens, permissões."""
+"""Inventário: motor de movimentos, custo médio, contagens, permissões."""
 
 from decimal import Decimal
 
@@ -35,7 +35,7 @@ def stock(part) -> Decimal:
 
 
 def assert_consistent(part):
-    """ADR-0012: a soma dos movimentos tem de igualar a cache."""
+    """A soma dos movimentos tem de igualar a cache."""
     assert selectors.movements_balance(part.id) == stock(part)
 
 

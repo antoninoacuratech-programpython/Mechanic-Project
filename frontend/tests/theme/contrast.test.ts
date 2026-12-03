@@ -4,13 +4,13 @@ import { colors, statusColors } from '@/theme/tokens';
 
 const AA_NORMAL_TEXT = 4.5;
 
-describe('contraste WCAG AA (RNF-16)', () => {
+describe('contraste WCAG AA', () => {
   it('calcula valores de referência', () => {
     expect(contrastRatio('#000000', '#FFFFFF')).toBeCloseTo(21, 0);
     expect(contrastRatio('#FFFFFF', '#FFFFFF')).toBeCloseTo(1, 5);
   });
 
-  // O guia SysMach (§2.5) aceita branco sobre laranja só no botão de acento:
+  // O guia SysMach aceita branco sobre laranja só no botão de acento:
   // semibold, maiúsculas, ≥ 12 px e nunca como única acção crítica.
   it('texto branco sobre laranja fica abaixo de AA (uso restrito ao botão de acento)', () => {
     expect(contrastRatio(colors.white, colors.orange500)).toBeLessThan(3);

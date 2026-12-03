@@ -1,9 +1,9 @@
-"""Regras do inventário (RF-INV; ADR-0012).
+"""Regras do inventário.
 
 Todo o stock muda por `_apply_movement`, que numa só transacção:
 1. bloqueia a linha da peça (`select_for_update`);
-2. recusa stock negativo, salvo configuração da oficina (RF-INV-05);
-3. recalcula o custo médio ponderado nas entradas (RF-INV-08);
+2. recusa stock negativo, salvo configuração da oficina;
+3. recalcula o custo médio ponderado nas entradas;
 4. grava o movimento imutável e actualiza a cache `Part.quantity`.
 
 Operações com muitas linhas (contagens, peças de uma OS) bloqueiam as peças de uma
@@ -42,7 +42,7 @@ def _field_error(field: str, message: str) -> serializers.ValidationError:
     return serializers.ValidationError({field: [message]})
 
 
-# --- Catálogo de peças e ferramentas (RF-INV-01, 09) ----------------------------------
+# --- Catálogo de peças e ferramentas ----------------------------------
 
 
 def save_category(*, name: str, category: PartCategory | None = None):
@@ -71,7 +71,7 @@ _PART_FIELDS = (
 
 
 def save_part(*, part: Part | None = None, request=None, **data) -> Part:
-    """O stock e o custo médio não são editáveis: resultam dos movimentos (RF-INV-08)."""
+    """O stock e o custo médio não são editáveis: resultam dos movimentos."""
     creating = part is None
     part = part or Part()
     changed = []
@@ -115,7 +115,7 @@ def save_tool(*, tool: Tool | None = None, request=None, **data) -> Tool:
     return tool
 
 
-# --- Motor de movimentos (ADR-0012) -------------------------------------------------
+# --- Motor de movimentos -------------------------------------------------
 
 
 def _locked_part(part: Part) -> Part:
@@ -178,7 +178,7 @@ def _prepare_movement(
 
     cost = money(unit_cost if unit_cost is not None else locked_part.average_cost)
     if movement_type == MovementType.ENTRADA:
-        # Custo médio ponderado sobre o stock existente (RF-INV-08).
+        # Custo médio ponderado sobre o stock existente.
         if current <= 0:
             locked_part.average_cost = cost
         else:
@@ -303,7 +303,7 @@ def receive_stock(
 
 @transaction.atomic
 def adjust_stock(*, part, delta: Decimal, reason: str, actor=None, request=None):
-    """Ajuste manual (+/−) com motivo obrigatório (RF-INV-03)."""
+    """Ajuste manual (+/−) com motivo obrigatório."""
     if not reason.strip():
         raise _field_error("reason", "Indique o motivo do ajuste.")
     delta = Decimal(delta)
@@ -329,7 +329,7 @@ def adjust_stock(*, part, delta: Decimal, reason: str, actor=None, request=None)
 def issue_stock(
     *, part, quantity, reference_id, actor=None, batch: MovementBatch | None = None
 ) -> StockMovement:
-    """Saída para uma linha de OS (RF-SOR-10), dentro da transacção do módulo de OS.
+    """Saída para uma linha de OS, dentro da transacção do módulo de OS.
 
     Com `batch`, `part` já está bloqueada e o movimento só é gravado em `batch.save()`.
     """
@@ -379,7 +379,7 @@ _INVERSE = {
 
 @transaction.atomic
 def reverse_movement(*, movement: StockMovement, reason: str, actor=None, request=None):
-    """Correcção por movimento inverso (RF-INV-04). Movimentos de OS corrigem-se na
+    """Correcção por movimento inverso. Movimentos de OS corrigem-se na
     própria OS."""
     if not reason.strip():
         raise _field_error("reason", "Indique o motivo da correcção.")
@@ -411,7 +411,7 @@ def reverse_movement(*, movement: StockMovement, reason: str, actor=None, reques
     return inverse
 
 
-# --- Contagens (RF-INV-10) -----------------------------------------------------------
+# --- Contagens -----------------------------------------------------------
 
 
 @transaction.atomic

@@ -1,4 +1,4 @@
-"""Definições de produção (endurecimento completo na Fase 7)."""
+"""Definições de produção."""
 
 from pathlib import Path
 
@@ -60,7 +60,7 @@ if FRONTEND_DIST and Path(FRONTEND_DIST).is_dir():
 
 DEBUG = False
 
-# ADR-0015: o modo sem Redis é exclusivo do desenvolvimento local.
+# O modo sem Redis é exclusivo do desenvolvimento local.
 if not env("REDIS_URL", default=""):
     raise ImproperlyConfigured("REDIS_URL é obrigatório em produção.")
 

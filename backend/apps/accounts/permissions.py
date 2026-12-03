@@ -1,4 +1,4 @@
-"""Permissões DRF baseadas no registo RBAC (06_SECURITY.md §5)."""
+"""Permissões DRF baseadas no registo RBAC."""
 
 from django.core.exceptions import ImproperlyConfigured
 from rest_framework.permissions import BasePermission

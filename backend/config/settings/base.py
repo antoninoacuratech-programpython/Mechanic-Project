@@ -1,7 +1,7 @@
 """Definições comuns a todos os ambientes.
 
 Valores sensíveis e dependentes do ambiente vêm SEMPRE de variáveis de
-ambiente (06_SECURITY.md §7). Ver `backend/.env.example`.
+ambiente. Ver `backend/.env.example`.
 """
 
 from datetime import timedelta
@@ -54,7 +54,7 @@ LOCAL_APPS = [
 ]
 
 # Utilizador próprio (login por e-mail, UUID). Tem de existir antes da primeira
-# migration de `auth` — ver 10_DEVELOPMENT_PROGRESS.md (reposição da BD de dev).
+# migration de `auth`.
 AUTH_USER_MODEL = "accounts.User"
 INSTALLED_APPS = DJANGO_APPS + THIRD_PARTY_APPS + LOCAL_APPS
 
@@ -123,13 +123,13 @@ else:
     if "pooler" in (DATABASES["default"].get("HOST") or ""):
         DATABASES["default"]["DISABLE_SERVER_SIDE_CURSORS"] = True
 
-# ADR-0004: chaves primárias UUID são declaradas explicitamente nos modelos
-# abstractos de `core` (Fase 2). Este valor aplica-se só a modelos de terceiros.
+# Chaves primárias UUID são declaradas explicitamente nos modelos
+# abstractos de `core`. Este valor aplica-se só a modelos de terceiros.
 DEFAULT_AUTO_FIELD = "django.db.models.BigAutoField"
 
 # --- Cache / Redis ----------------------------------------------------------
 
-# ADR-0015: em desenvolvimento local sem Docker o Redis é opcional (REDIS_URL
+# Em desenvolvimento local sem Docker o Redis é opcional (REDIS_URL
 # vazio). Nesse caso a cache é em memória e as tarefas Celery correm na hora.
 # Em produção o Redis é obrigatório (validado em prod.py).
 REDIS_URL = env("REDIS_URL", default="")
@@ -164,14 +164,14 @@ SECURE_REFERRER_POLICY = "same-origin"
 X_FRAME_OPTIONS = "DENY"
 
 CORS_ALLOWED_ORIGINS = env.list("CORS_ALLOWED_ORIGINS", default=[])
-CORS_ALLOW_CREDENTIALS = True  # ADR-0007: cookie de refresh na Web
+CORS_ALLOW_CREDENTIALS = True  # Cookie de refresh na Web
 
 # --- Internacionalização ----------------------------------------------------
 
 LANGUAGE_CODE = "pt"
 TIME_ZONE = "Africa/Luanda"
 USE_I18N = True
-USE_TZ = True  # armazenamento sempre em UTC (RNF-24)
+USE_TZ = True  # armazenamento sempre em UTC
 
 # --- Ficheiros --------------------------------------------------------------
 
@@ -191,7 +191,7 @@ DATA_UPLOAD_MAX_NUMBER_FIELDS = 2000
 # --- Django REST Framework --------------------------------------------------
 
 REST_FRAMEWORK = {
-    # Negar por omissão (06_SECURITY.md §1). Endpoints públicos declaram
+    # Negar por omissão. Endpoints públicos declaram
     # AllowAny explicitamente.
     "DEFAULT_AUTHENTICATION_CLASSES": ["apps.accounts.authentication.UserJWTAuthentication"],
     "DEFAULT_PERMISSION_CLASSES": ["rest_framework.permissions.IsAuthenticated"],
@@ -201,7 +201,7 @@ REST_FRAMEWORK = {
     "TEST_REQUEST_DEFAULT_FORMAT": "json",
     "DEFAULT_SCHEMA_CLASS": "drf_spectacular.openapi.AutoSchema",
     "EXCEPTION_HANDLER": "apps.core.exceptions.api_exception_handler",
-    # Limites por âmbito para endpoints públicos sensíveis (06_SECURITY.md §7).
+    # Limites por âmbito para endpoints públicos sensíveis.
     "DEFAULT_THROTTLE_RATES": {
         "password_reset": "5/hour",
         "login": "10/min",  # por IP, além do bloqueio por conta
@@ -248,7 +248,7 @@ SPECTACULAR_SETTINGS = {
     "SERVE_PERMISSIONS": ["rest_framework.permissions.AllowAny"],
 }
 
-# --- JWT (ADR-0007, 05_API_DOCUMENTATION.md §3) ------------------------------
+# --- JWT ------------------------------
 
 SIMPLE_JWT = {
     "ACCESS_TOKEN_LIFETIME": timedelta(minutes=env.int("JWT_ACCESS_MINUTES", default=15)),
@@ -266,13 +266,13 @@ SIMPLE_JWT = {
 # Refresh mais longo no mobile (o token fica no armazenamento seguro do aparelho).
 JWT_REFRESH_DAYS_MOBILE = env.int("JWT_REFRESH_DAYS_MOBILE", default=30)
 
-# Cookie do refresh token na Web (ADR-0007).
+# Cookie do refresh token na Web.
 AUTH_REFRESH_COOKIE_NAME = "mp_refresh"
 AUTH_REFRESH_COOKIE_PATH = "/api/v1/auth/"
 AUTH_REFRESH_COOKIE_SECURE = env.bool("AUTH_REFRESH_COOKIE_SECURE", default=True)
 AUTH_REFRESH_COOKIE_SAMESITE = "Strict"
 
-# Bloqueio de login (RF-ACC-09) e tokens de e-mail (06_SECURITY.md §4).
+# Bloqueio de login e tokens de e-mail.
 LOGIN_MAX_FAILURES = 5  # por (e-mail, IP)
 LOGIN_MAX_FAILURES_PER_ACCOUNT = 20  # por e-mail, de qualquer IP
 LOGIN_LOCKOUT_SECONDS = 15 * 60

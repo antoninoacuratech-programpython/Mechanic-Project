@@ -1,8 +1,4 @@
-"""Aplicação Celery (tarefas assíncronas e agendadas).
-
-Regra multi-tenant (06_SECURITY.md, T9): todas as tarefas que tocam em dados
-de uma empresa recebem `tenant_id` explícito como argumento.
-"""
+"""Aplicação Celery (tarefas assíncronas e agendadas)."""
 
 import os
 

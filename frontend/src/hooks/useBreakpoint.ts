@@ -1,6 +1,6 @@
 import { useWindowDimensions } from 'react-native';
 
-/** Breakpoints de 07_UI_UX_GUIDELINES.md §5. */
+/** Breakpoints da interface. */
 export type Breakpoint = 'sm' | 'md' | 'lg';
 
 export function useBreakpoint(): Breakpoint {

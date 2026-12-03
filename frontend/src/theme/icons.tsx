@@ -1,5 +1,5 @@
 /**
- * Iconografia SysMach (GUIA-DE-ESTILO.md §5): Font Awesome 6 Free, estilo solid.
+ * Iconografia SysMach: Font Awesome 6 Free, estilo solid.
  *
  * Os ecrãs continuam a pedir ícones pelos nomes que já usavam; este mapa
  * converte-os para o equivalente FA6. Nomes sem equivalente caem no conjunto
@@ -16,7 +16,7 @@ type McName = ComponentProps<typeof MaterialCommunityIcons>['name'];
 const REGULAR = new Set<FaName>(['bell', 'circle-question', 'clock', 'calendar']);
 
 export const FA_ICONS: Record<string, FaName> = {
-  // Navegação e marca (§3.1)
+  // Navegação e marca
   'view-dashboard-outline': 'gauge-high',
   'view-column': 'table-columns',
   'clipboard-text-outline': 'clipboard-list',

@@ -78,7 +78,7 @@ export function CustomerFormDialog({ visible, customer, onDismiss, onSaved }: Pr
         onSaved?.(saved);
         onDismiss();
       } catch (error) {
-        // Telefone já usado por outro cliente: pede confirmação explícita (RF-CUS-06).
+        // Telefone já usado por outro cliente: pede confirmação explícita.
         if (error instanceof ApiError && error.code === 'POSSIBLE_DUPLICATE_CUSTOMER') {
           setDuplicateOf(String(error.details.customer_name ?? 'outro cliente'));
           return;

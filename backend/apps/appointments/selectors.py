@@ -1,4 +1,4 @@
-"""Consultas de agendamentos com âmbito de perfil (matriz 02 §3)."""
+"""Consultas de agendamentos com âmbito de perfil."""
 
 from datetime import datetime
 

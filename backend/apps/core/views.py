@@ -1,6 +1,6 @@
 """Endpoints de saúde, usados pelo Docker, Nginx e monitorização.
 
-São os únicos endpoints públicos da Fase 1 e não revelam detalhes internos.
+São públicos e não revelam detalhes internos.
 """
 
 from pathlib import Path

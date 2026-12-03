@@ -1,12 +1,12 @@
 /**
- * Tokens de design — SysMach (GUIA-DE-ESTILO.md v1.0, §2 e §10).
+ * Tokens de design — SysMach.
  * Nenhum componente usa cores escritas directamente: usa sempre estes tokens
  * ou o tema do Paper. Os nomes antigos (navy900, orange500…) mantêm-se e
  * apontam para os valores do guia, para que todos os ecrãs os adoptem.
  */
 
 export const colors = {
-  // --- Marca (§2.1)
+  // --- Marca
   /** Acção primária (Guardar, Entrar, Concluir). */
   navy: '#00264D',
   navyPressed: '#001B38',
@@ -25,7 +25,7 @@ export const colors = {
   /** Números grandes (KPIs, totais). */
   ink: '#0B0B2E',
 
-  // --- Superfícies e neutros (§2.2)
+  // --- Superfícies e neutros
   /** Topbar. */
   header: '#D8E8E7',
   /** Fundo da área de conteúdo. */
@@ -43,7 +43,7 @@ export const colors = {
   label: '#545454',
   text: '#2B2B2B',
 
-  // --- Semânticas (§2.3)
+  // --- Semânticas
   success: '#2E9E6A',
   /** Erro em bordas, botão de eliminar (#E04848: 3,9:1 — não usar em texto). */
   danger: '#E04848',
@@ -53,7 +53,7 @@ export const colors = {
 } as const;
 
 /**
- * Tons de estado. Os badges de OS têm 7 cores fixas (§4.7); os outros
+ * Tons de estado. Os badges de OS têm 7 cores fixas; os outros
  * estados (orçamentos, stock, agendamentos) usam os mesmos tons.
  */
 export type StatusTone =
@@ -75,10 +75,10 @@ export const statusColors: Record<StatusTone, { background: string; text: string
   danger: { background: '#FDECEC', text: '#B83232' },
 };
 
-/** Base 4 px (§2.7). */
+/** Base 4 px. */
 export const spacing = { xs: 4, sm: 8, md: 12, lg: 16, xl: 24, xxl: 32, xxxl: 48 } as const;
 
-/** Medidas de layout do guia (§2.7, §3). */
+/** Medidas de layout do guia. */
 export const layout = {
   sidebarWidth: 280,
   sidebarCollapsed: 80,
@@ -91,15 +91,15 @@ export const layout = {
   cardPaddingX: 24,
 } as const;
 
-/** Raios (§2.8). */
+/** Raios. */
 export const radius = { sm: 4, md: 6, lg: 12, xl: 32, pill: 999 } as const;
 
-/** Sombras (§2.9) — `boxShadow` é suportado na Web e na nova arquitectura RN. */
+/** Sombras — `boxShadow` é suportado na Web e na nova arquitectura RN. */
 export const shadows = {
   card: { boxShadow: '0 4px 14px rgba(29,41,53,0.08)' },
   pop: { boxShadow: '0 12px 32px rgba(29,41,53,0.18)' },
   login: { boxShadow: '-40px 40px 60px rgba(70,120,170,0.35)' },
 } as const;
 
-/** Gradiente do login (§2.4): verde-menta no topo → azul-claro em baixo. */
+/** Gradiente do login: verde-menta no topo → azul-claro em baixo. */
 export const loginGradient = { from: '#D6E5D0', to: '#BED0E8' } as const;

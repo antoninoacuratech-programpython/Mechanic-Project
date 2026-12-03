@@ -138,7 +138,7 @@ export interface PartMoveInput {
   reason?: string;
 }
 
-/** Saída (`issue-parts`) ou devolução (`return-parts`) de peças da OS (RF-SOR-10). */
+/** Saída (`issue-parts`) ou devolução (`return-parts`) de peças da OS. */
 export function moveOrderParts(id: string, action: 'issue-parts' | 'return-parts', input: PartMoveInput) {
   return apiRequest<ServiceOrderDetail>(endpoints.orders.parts(id, action), { method: 'POST', body: input });
 }

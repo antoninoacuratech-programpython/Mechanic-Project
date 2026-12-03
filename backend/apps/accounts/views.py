@@ -1,4 +1,4 @@
-"""Endpoints de autenticação (05_API_DOCUMENTATION.md §3).
+"""Endpoints de autenticação.
 
 Views finas: validam a entrada, delegam nos services e formatam a resposta.
 """

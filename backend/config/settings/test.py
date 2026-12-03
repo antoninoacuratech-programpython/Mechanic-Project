@@ -1,6 +1,6 @@
 """Definições para a suite de testes.
 
-Os testes usam PostgreSQL (08_TESTING_STRATEGY.md §5), nunca SQLite.
+Os testes usam PostgreSQL, nunca SQLite.
 """
 
 import environ
@@ -10,7 +10,7 @@ from .base import env
 
 DEBUG = False
 
-# Servidor PostgreSQL dos testes (ADR-0017). Se TEST_DATABASE_URL estiver
+# Servidor PostgreSQL dos testes. Se TEST_DATABASE_URL estiver
 # definido, os testes usam-no em vez de DATABASE_URL — tipicamente um
 # PostgreSQL local, sem depender da internet. O pytest-django cria e apaga
 # a base de dados "test_<nome>" nesse servidor; o utilizador precisa de

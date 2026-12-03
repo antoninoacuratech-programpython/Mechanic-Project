@@ -248,8 +248,7 @@ class DiagnosticPhotoViewSet(mixins.ListModelMixin, mixins.RetrieveModelMixin, S
         tags=[TAG],
         summary="Conteúdo da fotografia",
         description=(
-            f"{_VIEW} Devolve a imagem só depois de verificar a permissão e o âmbito do perfil "
-            "(06_SECURITY.md T7)."
+            f"{_VIEW} Devolve a imagem só depois de verificar a permissão e o âmbito do perfil."
         ),
         responses={(200, "image/*"): OpenApiTypes.BINARY, **_ERRORS},
     )

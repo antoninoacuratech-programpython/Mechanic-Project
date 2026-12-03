@@ -16,7 +16,7 @@ function formatQty(value: string) {
   return Number(value).toLocaleString('pt-PT', { maximumFractionDigits: 2 });
 }
 
-/** Linhas e totais tal como calculados pelo servidor (ADR-0008). Só leitura. */
+/** Linhas e totais tal como calculados pelo servidor. Só leitura. */
 export function LinesTable({ lines, totals }: { lines: DocumentLine[]; totals: Totals }) {
   return (
     <View style={styles.table}>

@@ -22,7 +22,7 @@ class Customer(BaseModel):
     address = models.CharField("morada", max_length=255, blank=True)
     notes = models.TextField("observações internas", blank=True)
     marketing_consent = models.BooleanField(
-        "aceita comunicações", default=False, help_text="Consentimento para mensagens (RF-CUS-08)."
+        "aceita comunicações", default=False, help_text="Consentimento para mensagens."
     )
     is_active = models.BooleanField("activo", default=True)
     created_by = models.ForeignKey(

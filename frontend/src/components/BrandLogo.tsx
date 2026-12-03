@@ -17,7 +17,7 @@ interface BrandLogoProps {
 }
 
 /**
- * Logótipo SysMach (GUIA-DE-ESTILO.md §1.1): ícone 40 px + "Sys" (400)
+ * Logótipo SysMach: ícone 40 px + "Sys" (400)
  * "Mach" (700) sem espaço + slogan laranja em maiúsculas espaçadas.
  */
 export function BrandLogo({ onDark = true, slogan = true, size = 40, iconOnly }: BrandLogoProps) {

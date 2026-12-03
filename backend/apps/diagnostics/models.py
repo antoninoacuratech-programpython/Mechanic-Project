@@ -65,7 +65,7 @@ class Diagnostic(BaseModel):
     vehicle = models.ForeignKey(
         Vehicle, on_delete=models.PROTECT, related_name="diagnostics", verbose_name="veículo"
     )
-    # Um agendamento dá origem a, no máximo, um diagnóstico (RF-APP-05).
+    # Um agendamento dá origem a, no máximo, um diagnóstico.
     appointment = models.OneToOneField(
         Appointment,
         on_delete=models.PROTECT,
@@ -153,7 +153,7 @@ class Severity(models.TextChoices):
 
 
 class DiagnosticFinding(BaseModel):
-    """Problema identificado (RF-DIA-05) ou recomendação futura (RF-DIA-06)."""
+    """Problema identificado ou recomendação futura."""
 
     diagnostic = models.ForeignKey(Diagnostic, on_delete=models.CASCADE, related_name="findings")
     description = models.CharField("descrição", max_length=300)

@@ -21,7 +21,7 @@ interface SectionCardProps {
 }
 
 /**
- * Card-assinatura SysMach (GUIA-DE-ESTILO.md §4.1): corpo branco, raio 6,
+ * Card-assinatura SysMach: corpo branco, raio 6,
  * sombra de card e cabeçalho grafite de 48 px com título branco 14 px.
  */
 export function SectionCard({ title, icon, tag, right, children, flush, style }: SectionCardProps) {

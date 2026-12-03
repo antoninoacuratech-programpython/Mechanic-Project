@@ -1,8 +1,8 @@
-"""Orçamentos e ordens de serviço (RF-SOR-01..13).
+"""Orçamentos e ordens de serviço.
 
-Valores em Decimal com 2 casas (ADR-0008); cada linha guarda um *snapshot* de
+Valores em Decimal com 2 casas; cada linha guarda um *snapshot* de
 descrição, preço e taxa: alterar o catálogo não muda documentos existentes.
-Documentos internos, não fiscais (ADR-0011).
+Documentos internos, não fiscais.
 """
 
 from django.conf import settings
@@ -21,7 +21,7 @@ def _money(label: str, **kwargs) -> models.DecimalField:
     return models.DecimalField(label, max_digits=16, decimal_places=2, **kwargs)
 
 
-# --- Catálogo (RF-SOR-01) -------------------------------------------------------------
+# --- Catálogo -------------------------------------------------------------
 
 
 class ServiceCategory(BaseModel):
@@ -89,7 +89,7 @@ class LineFields(BaseModel):
     service_item = models.ForeignKey(
         ServiceCatalogItem, on_delete=models.PROTECT, null=True, blank=True, related_name="+"
     )
-    # Peça do inventário (linhas do tipo PART; RF-SOR-10). Opcional: peças avulsas
+    # Peça do inventário (linhas do tipo PART). Opcional: peças avulsas
     # sem gestão de stock continuam possíveis.
     part = models.ForeignKey(
         "inventory.Part", on_delete=models.PROTECT, null=True, blank=True, related_name="+"
@@ -121,7 +121,7 @@ class Totals(models.Model):
         abstract = True
 
 
-# --- Ordem de serviço (RF-SOR-05..09) --------------------------------------------------
+# --- Ordem de serviço --------------------------------------------------
 
 
 class OrderStatus(models.TextChoices):
@@ -208,7 +208,7 @@ class ServiceOrder(Totals, BaseModel):
 
 
 class ServiceOrderItem(LineFields):
-    """Linha aprovada da OS — copiada de um orçamento aprovado (snapshot, RF-SOR-13)."""
+    """Linha aprovada da OS — copiada de um orçamento aprovado (snapshot)."""
 
     service_order = models.ForeignKey(ServiceOrder, on_delete=models.CASCADE, related_name="items")
     quote_item = models.OneToOneField(
@@ -232,7 +232,7 @@ class TaskStatus(models.TextChoices):
 
 
 class ServiceOrderTask(BaseModel):
-    """Tarefa da OS atribuída a um mecânico (RF-SOR-09; ADR-0006)."""
+    """Tarefa da OS atribuída a um mecânico."""
 
     service_order = models.ForeignKey(ServiceOrder, on_delete=models.CASCADE, related_name="tasks")
     mechanic = models.ForeignKey(
@@ -263,7 +263,7 @@ class ServiceOrderTask(BaseModel):
 
 
 class ServiceOrderStatusHistory(BaseModel):
-    """Histórico de estados (RF-SOR-08): quem, quando, de/para, motivo. Só inserção."""
+    """Histórico de estados: quem, quando, de/para, motivo. Só inserção."""
 
     service_order = models.ForeignKey(
         ServiceOrder, on_delete=models.CASCADE, related_name="history"
@@ -281,7 +281,7 @@ class ServiceOrderStatusHistory(BaseModel):
         ordering = ["created_at"]
 
 
-# --- Orçamento (RF-SOR-02..04, 11) ---------------------------------------------------
+# --- Orçamento ---------------------------------------------------
 
 
 class QuoteStatus(models.TextChoices):
@@ -312,7 +312,7 @@ class Quote(Totals, BaseModel):
     diagnostic = models.ForeignKey(
         Diagnostic, on_delete=models.PROTECT, null=True, blank=True, related_name="quotes"
     )
-    # Orçamento de uma OS existente (inicial ou trabalho adicional — RF-SOR-11).
+    # Orçamento de uma OS existente (inicial ou trabalho adicional).
     service_order = models.ForeignKey(
         ServiceOrder, on_delete=models.PROTECT, null=True, blank=True, related_name="quotes"
     )

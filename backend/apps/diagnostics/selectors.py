@@ -1,4 +1,4 @@
-"""Consultas de diagnósticos com âmbito de perfil (matriz 02 §3)."""
+"""Consultas de diagnósticos com âmbito de perfil."""
 
 from django.db.models import Prefetch, QuerySet
 

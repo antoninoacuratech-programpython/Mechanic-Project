@@ -5,10 +5,10 @@ from apps.core.models import BaseModel
 
 
 class StoredFile(BaseModel):
-    """Metadados de um ficheiro guardado (ADR-0010).
+    """Metadados de um ficheiro guardado.
 
     O conteúdo fica em `<módulo>/<aaaa>/<mm>/<uuid>.<ext>`, fora da raiz web;
-    só é servido por views que verificam a permissão do objecto-pai (T7).
+    só é servido por views que verificam a permissão do objecto-pai.
     """
 
     module = models.CharField("módulo", max_length=40)

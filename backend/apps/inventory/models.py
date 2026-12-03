@@ -1,4 +1,4 @@
-"""Inventário (RF-INV-01..10; ADR-0012 — stock baseado em movimentos).
+"""Inventário (stock baseado em movimentos).
 
 `StockMovement` é imutável e é a fonte de verdade. `Part.quantity` é uma cache
 actualizada na mesma transacção, sob bloqueio da linha da peça.
@@ -52,9 +52,9 @@ class Part(BaseModel):
     name = models.CharField("nome", max_length=150)
     brand = models.CharField("marca", max_length=60, blank=True)
     unit = models.CharField("unidade", max_length=4, choices=Unit.choices, default=Unit.UN)
-    # Stock actual: cache dos movimentos, só muda pelo motor de movimentos (ADR-0012).
+    # Stock actual: cache dos movimentos, só muda pelo motor de movimentos.
     quantity = _qty("quantidade em stock", default=0, editable=False)
-    # Custo médio ponderado (RF-INV-08): só muda pelas entradas de stock.
+    # Custo médio ponderado: só muda pelas entradas de stock.
     average_cost = _money("custo médio", default=0, validators=[MinValueValidator(0)])
     sale_price = _money("preço de venda", default=0, validators=[MinValueValidator(0)])
     min_stock = _qty("stock mínimo", default=0, validators=[MinValueValidator(0)])
@@ -79,7 +79,7 @@ class Part(BaseModel):
 
     @property
     def low_stock(self) -> bool:
-        """Abaixo do mínimo (RF-INV-06). Mínimo zero = sem alerta."""
+        """Abaixo do mínimo. Mínimo zero = sem alerta."""
         return self.is_active and self.min_stock > 0 and self.quantity <= self.min_stock
 
 
@@ -110,7 +110,7 @@ class ReferenceType(models.TextChoices):
 
 
 class StockMovement(BaseModel):
-    """Movimento imutável (RF-INV-04). A quantidade é sempre positiva; o tipo dá o sinal."""
+    """Movimento imutável. A quantidade é sempre positiva; o tipo dá o sinal."""
 
     part = models.ForeignKey(Part, on_delete=models.PROTECT, related_name="movements")
     movement_type = models.CharField("tipo", max_length=16, choices=MovementType.choices)
@@ -163,7 +163,7 @@ class CountStatus(models.TextChoices):
 
 
 class StockCount(BaseModel):
-    """Inventário físico (RF-INV-10): ao fechar, as diferenças geram ajustes."""
+    """Inventário físico: ao fechar, as diferenças geram ajustes."""
 
     status = models.CharField(max_length=8, choices=CountStatus.choices, default=CountStatus.ABERTA)
     notes = models.CharField("notas", max_length=255, blank=True)
@@ -210,7 +210,7 @@ class ToolCondition(models.TextChoices):
 
 
 class Tool(BaseModel):
-    """Ferramentas e equipamentos (RF-INV-09)."""
+    """Ferramentas e equipamentos."""
 
     code = models.CharField("código", max_length=30)
     name = models.CharField("nome", max_length=150)

@@ -2,7 +2,7 @@ from django.apps import AppConfig
 
 
 class FilesConfig(AppConfig):
-    """Ficheiros da oficina (ADR-0010)."""
+    """Ficheiros da oficina."""
 
     name = "apps.files"
     label = "files"

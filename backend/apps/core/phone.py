@@ -1,6 +1,6 @@
 """Normalização de números de telefone (E.164), com Angola (+244) por omissão.
 
-Usada para pesquisa e detecção de duplicados (RF-CUS-03, RF-CUS-06):
+Usada para pesquisa e detecção de duplicados:
 `923 456 789`, `+244 923-456-789` e `00244923456789` dão todos `+244923456789`;
 o fixo `222 555 666` dá `+244222555666`.
 """

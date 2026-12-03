@@ -1,11 +1,11 @@
-"""Regras de negócio: catálogo, orçamentos, OS e tarefas (RF-SOR; 02 §5.1–5.2).
+"""Regras de negócio: catálogo, orçamentos, OS e tarefas.
 
 Princípios:
-- totais calculados só aqui, com Decimal e arredondamento por linha (ADR-0008);
-- cada linha guarda o snapshot de descrição, preço e taxa (RF-SOR-13);
+- totais calculados só aqui, com Decimal e arredondamento por linha;
+- cada linha guarda o snapshot de descrição, preço e taxa;
 - as linhas da OS só vêm de orçamentos aprovados: trabalho adicional exige nova
-  aprovação do cliente (RF-SOR-11);
-- cada mudança de estado da OS fica no histórico (RF-SOR-08) e na auditoria.
+  aprovação do cliente;
+- cada mudança de estado da OS fica no histórico e na auditoria.
 """
 
 from datetime import timedelta
@@ -51,7 +51,7 @@ def _field_error(field: str, message: str) -> serializers.ValidationError:
     return serializers.ValidationError({field: [message]})
 
 
-# --- Catálogo (RF-SOR-01) ----------------------------------------------------------
+# --- Catálogo ----------------------------------------------------------
 
 
 def save_category(*, name: str, category: ServiceCategory | None = None):
@@ -121,7 +121,7 @@ def _default_vat() -> Decimal:
     return rate
 
 
-# --- Linhas e totais (ADR-0008) ----------------------------------------------------
+# --- Linhas e totais ----------------------------------------------------
 
 
 def _build_lines(items: list[dict]) -> list[dict]:
@@ -175,7 +175,7 @@ def _apply_totals(document, items) -> None:
     document.total = sum((i.line_total for i in items), ZERO)
 
 
-# --- Ordens de serviço: estados (02 §5.1) ------------------------------------------
+# --- Ordens de serviço: estados ------------------------------------------
 
 # Transições manuais (pedidas pelo utilizador). APROVADA e AGUARDANDO_APROVACAO
 # resultam dos orçamentos; a reabertura tem acção própria.
@@ -194,7 +194,7 @@ MANUAL_TRANSITIONS: dict[str, frozenset[str]] = {
     OrderStatus.CANCELADA: frozenset(),
 }
 
-# Permissão exigida por estado de destino (tabela de 02 §5.1).
+# Permissão exigida por estado de destino.
 TRANSITION_PERMISSION = {
     OrderStatus.EM_DIAGNOSTICO: "service_orders.manage",
     OrderStatus.EM_EXECUCAO: "service_orders.execute",
@@ -239,7 +239,7 @@ def create_order(
     mileage_override_reason: str = "",
     **data,
 ) -> ServiceOrder:
-    """Abre uma OS (RF-SOR-05/06). Com `diagnostic`, os dados e a quilometragem vêm dele."""
+    """Abre uma OS. Com `diagnostic`, os dados e a quilometragem vêm dele."""
     values = {key: data.get(key) for key in ("customer", "vehicle")}
     diagnostic = data.get("diagnostic")
     if diagnostic is not None:
@@ -392,7 +392,7 @@ def transition_order(
 
 @transaction.atomic
 def reopen_order(*, order: ServiceOrder, reason: str, actor=None, request=None) -> ServiceOrder:
-    """CONCLUIDA/ENTREGUE → EM_EXECUCAO (Administrador, motivo obrigatório; 02 §5.1)."""
+    """CONCLUIDA/ENTREGUE → EM_EXECUCAO (Administrador, motivo obrigatório)."""
     if order.status not in (OrderStatus.CONCLUIDA, OrderStatus.ENTREGUE):
         raise DomainError("Só se reabrem OS concluídas ou entregues.", code="INVALID_TRANSITION")
     if not reason.strip():
@@ -403,7 +403,7 @@ def reopen_order(*, order: ServiceOrder, reason: str, actor=None, request=None) 
     return order
 
 
-# --- Peças da OS e stock (RF-SOR-10) -----------------------------------------------
+# --- Peças da OS e stock -----------------------------------------------
 
 # Estados em que a oficina retira ou devolve peças.
 PARTS_STATUSES = (
@@ -463,7 +463,7 @@ def _audit_parts(event: str, order: ServiceOrder, lines: list[dict], request) ->
 @transaction.atomic
 def issue_parts(*, order: ServiceOrder, lines: list[dict], actor=None, request=None):
     """Baixa de stock das peças aprovadas. Não se retira mais do que a quantidade
-    aprovada: trabalho adicional exige novo orçamento (RF-SOR-11)."""
+    aprovada: trabalho adicional exige novo orçamento."""
     order = ServiceOrder.objects.select_for_update(of=("self",)).get(pk=order.pk)
     pairs = _locked_part_lines(order, lines)
     # Peças bloqueadas numa só consulta, por pk (duas OS com as mesmas peças não
@@ -558,7 +558,7 @@ def _recompute_order_totals(order: ServiceOrder) -> None:
 
 
 def _copy_quote_items(quote: Quote, order: ServiceOrder) -> None:
-    """Snapshot das linhas aprovadas para a OS (RF-SOR-13)."""
+    """Snapshot das linhas aprovadas para a OS."""
     start = order.items.count()  # uma consulta, não uma por linha
     ServiceOrderItem.objects.bulk_create(
         [
@@ -584,7 +584,7 @@ def _copy_quote_items(quote: Quote, order: ServiceOrder) -> None:
     _recompute_order_totals(order)
 
 
-# --- Orçamentos (02 §5.2) ----------------------------------------------------------
+# --- Orçamentos ----------------------------------------------------------
 
 
 def _ensure_editable_quote(quote: Quote) -> None:
@@ -637,7 +637,7 @@ def create_quote(*, actor=None, request=None, items=None, **data) -> Quote:
 
 @transaction.atomic
 def update_quote(*, quote: Quote, request=None, items=None, **data) -> Quote:
-    """Editar um orçamento enviado cria uma nova revisão e volta a rascunho (02 §5.2)."""
+    """Editar um orçamento enviado cria uma nova revisão e volta a rascunho."""
     _ensure_editable_quote(quote)
     if quote.status == QuoteStatus.ENVIADO:
         quote.status = QuoteStatus.RASCUNHO
@@ -706,7 +706,7 @@ def decide_quote(
     actor=None,
     request=None,
 ) -> Quote:
-    """Regista a decisão do cliente (RF-SOR-04): quem, quando e por que canal."""
+    """Regista a decisão do cliente: quem, quando e por que canal."""
     if quote.status != QuoteStatus.ENVIADO:
         raise DomainError("Só se decidem orçamentos enviados.", code="INVALID_TRANSITION")
     # Fora da transacção: a marcação "Expirado" tem de ficar gravada mesmo com o erro.
@@ -811,7 +811,7 @@ def create_order_from_quote(
     return order
 
 
-# --- Tarefas (RF-SOR-09) ------------------------------------------------------------
+# --- Tarefas ------------------------------------------------------------
 
 _TASK_ORDER_STATES = (
     OrderStatus.APROVADA,

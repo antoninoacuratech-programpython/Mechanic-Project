@@ -55,7 +55,7 @@ def _ensure_nif_available(nif: str, exclude_id=None) -> None:
 
 
 def _warn_duplicate_phone(phone: str, exclude_id=None) -> None:
-    """RF-CUS-06: o mesmo telefone pode pertencer a outra pessoa da família, por isso
+    """O mesmo telefone pode pertencer a outra pessoa da família, por isso
     não é proibido — mas obriga a confirmar (`confirm_duplicate`)."""
     if not phone:
         return
@@ -116,7 +116,7 @@ def update_customer(
 
 
 def set_customer_active(*, customer: Customer, active: bool, request=None) -> Customer:
-    """Clientes não se eliminam (têm histórico): desactivam-se (RF-CUS-02)."""
+    """Clientes não se eliminam (têm histórico): desactivam-se."""
     customer.is_active = active
     customer.save(update_fields=["is_active", "updated_at"])
     audit(

@@ -1,4 +1,4 @@
-"""Utilizadores e perfis da oficina (ADR-0019)."""
+"""Utilizadores e perfis da oficina."""
 
 from django.contrib.auth.base_user import AbstractBaseUser, BaseUserManager
 from django.contrib.auth.models import PermissionsMixin
@@ -14,7 +14,7 @@ def normalize_email(email: str) -> str:
 
 
 class Role(models.TextChoices):
-    """Perfis da oficina (ADR-0019)."""
+    """Perfis da oficina."""
 
     ADMIN = "ADMIN", "Administrador"
     RECEPTIONIST = "RECEPTIONIST", "Recepcionista"
@@ -60,7 +60,7 @@ class User(UUIDModel, TimeStampedModel, AbstractBaseUser, PermissionsMixin):
         "perfil", max_length=20, choices=Role.choices, default=Role.RECEPTIONIST
     )
     # Incrementado ao desactivar o utilizador ou alterar a palavra-passe:
-    # invalida todos os tokens emitidos antes (06_SECURITY.md §4).
+    # invalida todos os tokens emitidos antes.
     token_version = models.PositiveIntegerField(default=0, editable=False)
 
     objects = UserManager()

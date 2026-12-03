@@ -1,5 +1,5 @@
 /**
- * Tipografia SysMach (GUIA-DE-ESTILO.md §2.6): Poppins 300–700.
+ * Tipografia SysMach: Poppins 300–700.
  *
  * - Web: as fontes do pacote são registadas com @font-face numa única família
  *   "Poppins" com pesos reais, por isso `fontWeight` funciona em todo o lado.

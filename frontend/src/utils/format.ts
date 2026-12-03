@@ -1,4 +1,4 @@
-/** Formatação pt-AO (07_UI_UX_GUIDELINES.md §7). Implementação própria e
+/** Formatação pt-AO. Implementação própria e
  * determinística: não depende do suporte Intl do motor JavaScript. */
 
 function groupThousands(integer: string): string {
@@ -6,7 +6,7 @@ function groupThousands(integer: string): string {
 }
 
 /**
- * Moeda (GUIA-DE-ESTILO §6): valor e depois `Kz`, milhares com ponto e
+ * Moeda: valor e depois `Kz`, milhares com ponto e
  * decimais com vírgula — `185.400 Kz`, `1.234.567,50 Kz`. Os cêntimos só
  * aparecem quando existem. Aceita strings decimais da API.
  */

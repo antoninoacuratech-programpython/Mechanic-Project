@@ -4,7 +4,7 @@
  * Responsabilidades: URL base, cabeçalhos JSON, tempo limite, conversão de
  * erros, token de acesso e renovação automática da sessão.
  *
- * O access token vive apenas em memória (ADR-0007). Quando um pedido recebe
+ * O access token vive apenas em memória. Quando um pedido recebe
  * 401, o cliente pede UMA renovação (partilhada por todos os pedidos que
  * falharem em simultâneo) e repete o pedido uma vez. Se a renovação falhar,
  * avisa a camada de sessão para terminar a sessão.
@@ -124,7 +124,7 @@ async function send(path: string, options: RequestOptions): Promise<Response> {
       },
       body: form ? body : body !== undefined ? JSON.stringify(body) : undefined,
       signal: controller.signal,
-      // Web: necessário para o cookie HttpOnly do refresh (ADR-0007).
+      // Web: necessário para o cookie HttpOnly do refresh.
       ...(Platform.OS === 'web' ? { credentials: 'include' as const } : {}),
     });
   } catch (cause) {

@@ -1,4 +1,4 @@
-"""Autenticação JWT (06_SECURITY.md, T1).
+"""Autenticação JWT.
 
 Em cada pedido autenticado:
 1. valida assinatura e expiração do access token (SimpleJWT);

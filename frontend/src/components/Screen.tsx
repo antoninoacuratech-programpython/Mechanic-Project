@@ -4,7 +4,7 @@ import { ScrollView, StyleSheet } from 'react-native';
 import { useBreakpoint } from '@/hooks/useBreakpoint';
 import { colors, layout, spacing } from '@/theme/tokens';
 
-/** Área de conteúdo menta (GUIA-DE-ESTILO §3): padding 32/40, gap 24 entre cards. */
+/** Área de conteúdo menta: padding 32/40, gap 24 entre cards. */
 export function Screen({ children }: { children: ReactNode }) {
   const compact = useBreakpoint() !== 'lg';
   return (

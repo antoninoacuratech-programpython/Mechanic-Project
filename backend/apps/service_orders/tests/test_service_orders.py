@@ -1,4 +1,4 @@
-"""Orçamentos, OS e tarefas (Tarefa 3.6) — fluxo completo e regras."""
+"""Orçamentos, OS e tarefas — fluxo completo e regras."""
 
 from datetime import timedelta
 from decimal import Decimal
@@ -272,7 +272,7 @@ def test_full_order_lifecycle(as_role, setup):
 
 
 def test_approved_prices_are_frozen(as_role, setup):
-    """Mudar o catálogo depois da aprovação não altera a OS (RF-SOR-13)."""
+    """Mudar o catálogo depois da aprovação não altera a OS."""
     item = CatalogItemFactory(default_price=10_000)
     client = as_role(Role.ADMIN)
     order = client.post(ORDERS, {**parties(setup), "mileage_in": 51_000}).json()

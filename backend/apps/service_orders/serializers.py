@@ -146,7 +146,7 @@ class PartMoveLineSerializer(serializers.Serializer):
 
 
 class PartMoveSerializer(serializers.Serializer):
-    """Saída ou devolução de peças de linhas da OS (RF-SOR-10)."""
+    """Saída ou devolução de peças de linhas da OS."""
 
     lines = PartMoveLineSerializer(many=True, min_length=1)
     reason = serializers.CharField(max_length=255, required=False, allow_blank=True, default="")

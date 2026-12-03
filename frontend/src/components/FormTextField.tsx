@@ -56,7 +56,7 @@ export function FormTextField<T extends FieldValues>({
             onBlur={onBlur}
             error={Boolean(error)}
             disabled={disabled}
-            // §4.2: borda #CCCCCC, foco laranja.
+            // Borda #CCCCCC, foco laranja.
             outlineColor={colors.borderStrong}
             activeOutlineColor={colors.orange500}
             {...inputProps}

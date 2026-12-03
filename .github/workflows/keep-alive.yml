@@ -1,0 +1,33 @@
+# Mantém o serviço do Render acordado: o plano gratuito adormece após 15 minutos
+# sem pedidos e o primeiro acesso seguinte demora ~50 s.
+name: keep-alive
+
+on:
+  schedule:
+    - cron: "*/10 * * * *"
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: keep-alive
+  cancel-in-progress: true
+
+jobs:
+  ping:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      # Pode ser alterado em Settings → Secrets and variables → Actions → Variables.
+      SITE_URL: ${{ vars.KEEPALIVE_URL || 'https://mechanic-project-adh6.onrender.com' }}
+    steps:
+      - name: Ping
+        run: |
+          for attempt in 1 2 3 4 5 6; do
+            code=$(curl -s -o /dev/null -w "%{http_code}" -m 60 "$SITE_URL/api/health/live/" || true)
+            echo "Tentativa $attempt: HTTP $code"
+            [ "$code" = "200" ] && exit 0
+            sleep 20
+          done
+          echo "O serviço não respondeu."
+          exit 1

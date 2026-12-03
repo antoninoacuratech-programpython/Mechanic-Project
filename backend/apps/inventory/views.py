@@ -107,7 +107,7 @@ class PartCategoryViewSet(mixins.ListModelMixin, mixins.RetrieveModelMixin, Scop
         summary="Listar peças com stock",
         description=(
             f"{_VIEW} Filtros `search` (nome, SKU, referência, marca), `category`, `is_active`, "
-            "`low_stock=true` (no mínimo ou abaixo dele — RF-INV-06)."
+            "`low_stock=true` (no mínimo ou abaixo dele)."
         ),
         parameters=[
             OpenApiParameter(name, str, required=False)
@@ -232,7 +232,7 @@ class PartViewSet(
 @extend_schema_view(
     list=extend_schema(
         tags=[TAG],
-        summary="Histórico de movimentos (RF-INV-07)",
+        summary="Histórico de movimentos",
         description=f"{_VIEW} Filtros `part`, `type`, `from`, `to` (ISO 8601).",
         parameters=[
             OpenApiParameter(n, str, required=False) for n in ("part", "type", "from", "to")
@@ -267,7 +267,7 @@ class StockMovementViewSet(
     @extend_schema(
         tags=[TAG],
         summary="Corrigir movimento (movimento inverso)",
-        description=f"{_ADJUST} Os movimentos nunca se apagam (RF-INV-04). "
+        description=f"{_ADJUST} Os movimentos nunca se apagam. "
         "409 MOVEMENT_ALREADY_REVERSED / MOVEMENT_NOT_REVERSIBLE.",
         request=InvReasonSerializer,
         responses={200: MovementSerializer, **_ERRORS},
@@ -320,7 +320,7 @@ class StockCountViewSet(mixins.ListModelMixin, mixins.RetrieveModelMixin, Scoped
 
     @extend_schema(
         tags=[TAG],
-        summary="Abrir contagem (RF-INV-10)",
+        summary="Abrir contagem",
         description=f"{_ADJUST} Uma contagem aberta de cada vez "
         "(409 COUNT_ALREADY_OPEN). Fotografa o stock de todas as peças activas.",
         request=CountOpenSerializer,
@@ -364,7 +364,7 @@ class StockCountViewSet(mixins.ListModelMixin, mixins.RetrieveModelMixin, Scoped
         return self._detail(count)
 
 
-# --- Ferramentas (RF-INV-09) --------------------------------------------------------
+# --- Ferramentas --------------------------------------------------------
 
 
 @extend_schema_view(

@@ -1,4 +1,4 @@
-"""Consultas de orçamentos, OS e tarefas com âmbito de perfil (02 §3)."""
+"""Consultas de orçamentos, OS e tarefas com âmbito de perfil."""
 
 from django.db.models import Q, QuerySet
 

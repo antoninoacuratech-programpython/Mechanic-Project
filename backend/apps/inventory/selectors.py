@@ -11,7 +11,7 @@ QTY = DecimalField(max_digits=12, decimal_places=3)
 
 
 def low_stock_parts(queryset: QuerySet[Part] | None = None) -> QuerySet[Part]:
-    """Peças activas no mínimo ou abaixo dele (RF-INV-06). Mínimo zero = sem alerta."""
+    """Peças activas no mínimo ou abaixo dele. Mínimo zero = sem alerta."""
     queryset = Part.objects.all() if queryset is None else queryset
     return queryset.filter(is_active=True, min_stock__gt=0, quantity__lte=F("min_stock"))
 
@@ -21,7 +21,7 @@ def movements() -> QuerySet[StockMovement]:
 
 
 def movements_balance(part_id) -> Decimal:
-    """Soma com sinal dos movimentos — tem de igualar `Part.quantity` (ADR-0012)."""
+    """Soma com sinal dos movimentos — tem de igualar `Part.quantity`."""
     signed = Case(
         When(movement_type__in=list(INBOUND), then=F("quantity")),
         default=-F("quantity"),

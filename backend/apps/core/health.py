@@ -1,4 +1,4 @@
-"""Verificações de saúde das dependências (09_DEPLOYMENT.md §6)."""
+"""Verificações de saúde das dependências."""
 
 import logging
 from typing import Literal
@@ -9,7 +9,7 @@ from django.db import connection
 
 logger = logging.getLogger(__name__)
 
-# "not_configured": dependência opcional ausente (Redis no modo local, ADR-0015).
+# "not_configured": dependência opcional ausente (Redis no modo local).
 # Não torna o sistema indisponível.
 ComponentStatus = Literal["ok", "unavailable", "not_configured"]
 COMPONENT_STATUSES = ("ok", "unavailable", "not_configured")

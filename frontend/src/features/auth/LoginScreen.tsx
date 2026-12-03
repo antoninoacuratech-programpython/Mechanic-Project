@@ -37,7 +37,7 @@ interface LoginFieldProps extends Omit<TextInputProps, 'value' | 'onChangeText'>
 }
 
 /**
- * Campo do login (GUIA-DE-ESTILO §4.2, variante login): 64 px, addon cinza
+ * Campo do login (variante login): 64 px, addon cinza
  * com ícone, campo #CCCCCC sem borda, texto 16 px. Rótulo acessível, não visível.
  */
 function LoginField({ control, name, label, icon, trailing, ...props }: LoginFieldProps) {

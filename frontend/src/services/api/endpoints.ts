@@ -1,6 +1,5 @@
 /**
- * Única fonte de URLs da API. Os componentes nunca escrevem URLs directamente
- * (especificação §10).
+ * Única fonte de URLs da API. Os componentes nunca escrevem URLs directamente.
  */
 export const endpoints = {
   health: {

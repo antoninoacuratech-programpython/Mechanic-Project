@@ -1,4 +1,4 @@
-"""Bloqueio temporário após tentativas de login falhadas (RF-ACC-09).
+"""Bloqueio temporário após tentativas de login falhadas.
 
 Dois contadores na cache (Redis em produção), ambos com janela de 15 minutos:
 

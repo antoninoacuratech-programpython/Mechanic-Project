@@ -23,7 +23,7 @@ class PartAdmin(admin.ModelAdmin):
 
 @admin.register(StockMovement)
 class StockMovementAdmin(admin.ModelAdmin):
-    """Só leitura: os movimentos são imutáveis (RF-INV-04)."""
+    """Só leitura: os movimentos são imutáveis."""
 
     list_display = ["created_at", "part", "movement_type", "quantity", "balance_after"]
     list_filter = ["movement_type"]

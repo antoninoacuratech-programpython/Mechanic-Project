@@ -31,7 +31,7 @@ import {
 } from './queries';
 import { QUOTE_TONE } from './QuoteEditorScreen';
 
-/** Igual a TRANSITION_PERMISSION no backend (02 §5.1): só para mostrar os botões certos. */
+/** Igual a TRANSITION_PERMISSION no backend: só para mostrar os botões certos. */
 const TRANSITION_PERMISSION: Partial<Record<OrderStatus, string>> = {
   EM_DIAGNOSTICO: 'service_orders.manage',
   EM_EXECUCAO: 'service_orders.execute',

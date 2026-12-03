@@ -279,8 +279,8 @@ class QuoteViewSet(mixins.ListModelMixin, mixins.RetrieveModelMixin, ScopedViewS
         summary="Criar orçamento",
         description=(
             "Permissão: quotes.manage. Com `service_order` (inicial ou trabalho adicional) ou "
-            "`diagnostic` (RF-DIA-07), cliente/veículo vêm deles. Totais calculados no "
-            "servidor (ADR-0008); preço e descrição vêm do catálogo quando omitidos, a taxa da "
+            "`diagnostic`, cliente/veículo vêm deles. Totais calculados no "
+            "servidor; preço e descrição vêm do catálogo quando omitidos, a taxa da "
             "oficina (409 VAT_RATE_NOT_CONFIGURED). Número `ORC-<ANO>-<NNNNNN>`. "
             "409 QUOTE_PENDING_FOR_ORDER."
         ),
@@ -331,7 +331,7 @@ class QuoteViewSet(mixins.ListModelMixin, mixins.RetrieveModelMixin, ScopedViewS
         summary="Registar aprovação ou rejeição do cliente",
         description=(
             "Permissão: quotes.decide (Administrador, Recepcionista). Regista canal e nome de "
-            "quem decidiu (RF-SOR-04). Aprovar copia as linhas para a OS (snapshot) e aprova-a. "
+            "quem decidiu. Aprovar copia as linhas para a OS (snapshot) e aprova-a. "
             "Rejeitar exige `reason`. Fora da validade: 409 QUOTE_EXPIRED."
         ),
         request=QuoteDecisionSerializer,
@@ -447,7 +447,7 @@ class ServiceOrderViewSet(mixins.ListModelMixin, mixins.RetrieveModelMixin, Scop
         tags=[TAG_ORDERS],
         summary="Abrir OS",
         description=(
-            "Permissão: service_orders.manage. Número `OS-<ANO>-<NNNNNN>` (ADR-0009). Com "
+            "Permissão: service_orders.manage. Número `OS-<ANO>-<NNNNNN>`. Com "
             "`diagnostic`, os dados e a quilometragem vêm dele (orçamentos já aprovados do "
             "diagnóstico entram na OS). Sem diagnóstico, `mileage_in` é obrigatório e fica no "
             "histórico do veículo."
@@ -479,7 +479,7 @@ class ServiceOrderViewSet(mixins.ListModelMixin, mixins.RetrieveModelMixin, Scop
         tags=[TAG_ORDERS],
         summary="Mudar estado da OS",
         description=(
-            "Transições manuais de 02 §5.1 (Aprovada e Aguardando aprovação resultam dos "
+            "Transições manuais (Aprovada e Aguardando aprovação resultam dos "
             "orçamentos). Permissões por destino: Em diagnóstico — service_orders.manage; Em "
             "execução/Aguardando peças/Controlo de qualidade/Concluída — service_orders.execute; "
             "Entregue — service_orders.deliver; Cancelada — service_orders.cancel (motivo). "
@@ -529,7 +529,7 @@ class ServiceOrderViewSet(mixins.ListModelMixin, mixins.RetrieveModelMixin, Scop
 
     @extend_schema(
         tags=[TAG_ORDERS],
-        summary="Aplicar peças (saída de stock, RF-SOR-10)",
+        summary="Aplicar peças (saída de stock)",
         description=(
             "Permissão: inventory.issue (todos os perfis). Retira do stock as peças das linhas "
             "indicadas (linhas ligadas a uma peça). OS aprovada "

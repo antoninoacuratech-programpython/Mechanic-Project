@@ -1,4 +1,4 @@
-"""Agendamentos (Tarefa 3.4): validação, conflitos, estados, calendário e âmbito."""
+"""Agendamentos: validação, conflitos, estados, calendário e âmbito."""
 
 from datetime import datetime, time, timedelta
 
@@ -112,7 +112,7 @@ def test_mechanic_cannot_create(as_role, setup):
     assert as_role(Role.MECHANIC).post(LIST, payload(setup), format="json").status_code == 403
 
 
-# --- Conflitos (RF-APP-04) ----------------------------------------------------------
+# --- Conflitos ----------------------------------------------------------
 
 
 def test_overlap_warns_and_can_be_confirmed(as_role, setup):
@@ -170,7 +170,7 @@ def test_without_mechanic_there_are_no_conflict_checks(as_role, setup):
     assert response.status_code == 201
 
 
-# --- Estados (§5.3) -----------------------------------------------------------------
+# --- Estados -----------------------------------------------------------------
 
 
 def test_happy_path_transitions(as_role, setup):

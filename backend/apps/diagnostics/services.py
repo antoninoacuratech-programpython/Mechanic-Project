@@ -176,7 +176,7 @@ def create_diagnostic(
         created_by=actor,
         **values,
     )
-    # Quilometragem de entrada fica no histórico do veículo (RF-DIA-01, RF-VEH-05).
+    # Quilometragem de entrada fica no histórico do veículo.
     record_mileage(
         vehicle=diagnostic.vehicle,
         value=mileage_in,
@@ -321,7 +321,7 @@ def reopen(*, diagnostic: Diagnostic, request=None) -> Diagnostic:
     return diagnostic
 
 
-# --- Fotografias (RF-DIA-04) -------------------------------------------------------
+# --- Fotografias -------------------------------------------------------
 
 
 @transaction.atomic

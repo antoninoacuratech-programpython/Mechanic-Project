@@ -20,7 +20,7 @@ export default function RootLayout() {
       <PaperProvider
         theme={paperTheme}
         settings={{
-          // Font Awesome 6 (GUIA-DE-ESTILO §5), com recurso ao Material.
+          // Font Awesome 6, com recurso ao Material.
           icon: ({ name, size, color }) => <AppIcon name={String(name)} size={size} color={color} />,
         }}
       >

@@ -16,7 +16,7 @@ import { useCreateDiagnostic } from './queries';
 
 interface Props {
   visible: boolean;
-  /** Abrir a partir de um agendamento (RF-APP-05): cliente, veículo e técnico vêm dele. */
+  /** Abrir a partir de um agendamento: cliente, veículo e técnico vêm dele. */
   appointment?: Appointment | null;
   onDismiss: () => void;
 }

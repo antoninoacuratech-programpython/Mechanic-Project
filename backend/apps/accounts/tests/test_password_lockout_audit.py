@@ -1,4 +1,4 @@
-"""Bloqueio de login, palavra-passe e auditoria (Tarefa 2.5)."""
+"""Bloqueio de login, palavra-passe e auditoria."""
 
 import re
 
@@ -33,7 +33,7 @@ def login(client, password=PASSWORD, email="ana@oficina.ao", kind="mobile"):
     return client.post(LOGIN, {"email": email, "password": password, "client": kind}, format="json")
 
 
-# --- Bloqueio por tentativas (RF-ACC-09) ---------------------------------------------
+# --- Bloqueio por tentativas ---------------------------------------------
 
 
 def test_five_failures_lock_even_the_correct_password(api_client, staff):
@@ -63,7 +63,7 @@ def test_lockout_is_per_email(api_client, staff):
     assert login(api_client).status_code == 200
 
 
-# --- Auditoria (RF-AUD-01..03) --------------------------------------------------------
+# --- Auditoria --------------------------------------------------------
 
 
 def test_login_success_and_failure_are_audited(api_client, staff):
@@ -95,7 +95,7 @@ def test_audit_never_stores_secrets(staff):
     assert entry.changes == {"password": "***", "token": "***", "ok": 1}
 
 
-# --- Recuperação de palavra-passe (RF-ACC-04) -----------------------------------------
+# --- Recuperação de palavra-passe -----------------------------------------
 
 
 def _reset_params_from_email() -> dict:
@@ -177,7 +177,7 @@ def test_forgot_password_is_rate_limited(api_client):
     assert codes[5] == 429
 
 
-# --- Alteração de palavra-passe (RF-ACC-07) ---------------------------------------------
+# --- Alteração de palavra-passe ---------------------------------------------
 
 
 def test_change_password_requires_current_password(api_client, staff):

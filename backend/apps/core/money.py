@@ -1,4 +1,4 @@
-"""Valores monetários (ADR-0008): Decimal, 2 casas, arredondamento ROUND_HALF_UP."""
+"""Valores monetários: Decimal, 2 casas, arredondamento ROUND_HALF_UP."""
 
 from decimal import ROUND_HALF_UP, Decimal
 
@@ -14,7 +14,7 @@ def money(value) -> Decimal:
 def line_amounts(
     quantity: Decimal, unit_price: Decimal, discount: Decimal, tax_rate: Decimal
 ) -> tuple[Decimal, Decimal, Decimal]:
-    """Base, imposto e total de uma linha, arredondados por linha (ADR-0008).
+    """Base, imposto e total de uma linha, arredondados por linha.
 
     base = quantidade × preço − desconto (nunca negativa)
     imposto = base × taxa / 100

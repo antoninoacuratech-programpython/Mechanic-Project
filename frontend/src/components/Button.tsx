@@ -1,5 +1,5 @@
 /**
- * Botão SysMach (GUIA-DE-ESTILO.md §4.5) sobre o Button do Paper (mesma API).
+ * Botão SysMach sobre o Button do Paper (mesma API).
  *
  * - contained → primário marinho (Guardar, Concluir…); dentro do topbar
  *   (`AccentButtons`) passa a acento laranja ("+ NOVA OS").

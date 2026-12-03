@@ -27,7 +27,7 @@ export interface Paginated<T> {
   results: T[];
 }
 
-/** Perfis da oficina (ADR-0019). */
+/** Perfis da oficina. */
 export type Role = 'ADMIN' | 'RECEPTIONIST' | 'MECHANIC';
 
 // --- Sessão -----------------------------------------------------------------
@@ -131,7 +131,7 @@ export interface Panel {
 }
 
 
-// --- Clientes (Fase 3) ------------------------------------------------------
+// --- Clientes ------------------------------------------------------
 
 export type CustomerType = 'INDIVIDUAL' | 'COMPANY';
 
@@ -182,7 +182,7 @@ export type CustomerInput = Partial<
   >
 > & { confirm_duplicate?: boolean };
 
-// --- Veículos (Fase 3) ------------------------------------------------------
+// --- Veículos ------------------------------------------------------
 
 export type FuelType = 'GASOLINA' | 'GASOLEO' | 'HIBRIDO' | 'ELECTRICO' | 'GPL' | 'OUTRO';
 
@@ -244,7 +244,7 @@ export interface VehicleInput {
   notes?: string;
 }
 
-// --- Mecânicos (Fase 3) -----------------------------------------------------
+// --- Mecânicos -----------------------------------------------------
 
 export interface Specialty {
   id: string;
@@ -309,7 +309,7 @@ export interface Absence {
   created_at: string;
 }
 
-// --- Agendamentos (Fase 3) ----------------------------------------------------
+// --- Agendamentos ----------------------------------------------------
 
 export type AppointmentStatus =
   | 'AGENDADO'
@@ -356,7 +356,7 @@ export interface AppointmentConflict {
   end_at?: string;
 }
 
-// --- Diagnósticos (Fase 3) ----------------------------------------------------
+// --- Diagnósticos ----------------------------------------------------
 
 export type DiagnosticStatus = 'EM_CURSO' | 'CONCLUIDO';
 export type Condition = 'BOM' | 'ATENCAO' | 'URGENTE' | 'NA';
@@ -444,7 +444,7 @@ export interface DiagnosticUpdateInput {
   results?: InspectionResultValue[];
 }
 
-// --- Orçamentos e OS (Fase 3) -------------------------------------------------
+// --- Orçamentos e OS -------------------------------------------------
 
 export type ItemType = 'LABOUR' | 'PART' | 'OTHER';
 export type QuoteStatus = 'RASCUNHO' | 'ENVIADO' | 'APROVADO' | 'REJEITADO' | 'EXPIRADO';
@@ -483,7 +483,7 @@ export interface DocumentLine {
   item_type: ItemType;
   item_type_label: string;
   service_item: string | null;
-  /** Peça do inventário (linhas de peça; RF-SOR-10). */
+  /** Peça do inventário (linhas de peça). */
   part: string | null;
   part_sku: string | null;
   description: string;
@@ -626,7 +626,7 @@ export interface OrderCreateInput {
   internal_notes?: string;
 }
 
-// --- Inventário (Fase 4.1) ----------------------------------------------------
+// --- Inventário ----------------------------------------------------
 
 export type Unit = 'UN' | 'L' | 'M' | 'KG' | 'JOGO';
 export type MovementType =

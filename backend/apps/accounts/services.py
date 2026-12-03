@@ -80,7 +80,7 @@ def _authenticate_credentials(email: str, password: str) -> User:
 def login(
     *, email: str, password: str, client: str = ClientType.WEB, request=None
 ) -> SessionResult:
-    """Inicia sessão. Bloqueio após tentativas falhadas (RF-ACC-09) e auditoria."""
+    """Inicia sessão. Bloqueio após tentativas falhadas e auditoria."""
     ip = client_ip(request)
     lockout.ensure_not_locked(email, ip)
     try:
@@ -97,7 +97,7 @@ def login(
 
 
 def refresh_session(*, raw_refresh: str) -> SessionResult:
-    """Rotação do refresh token (RF-ACC-02).
+    """Rotação do refresh token.
 
     O token usado fica na blacklist. Uma segunda utilização do mesmo token
     (repetição ou roubo) é rejeitada, mesmo em pedidos simultâneos: o registo
@@ -176,7 +176,7 @@ def _detect_refresh_reuse(raw_refresh: str) -> None:
 
 
 def logout(*, raw_refresh: str | None) -> None:
-    """Termina a sessão (RF-ACC-03). Idempotente: token inválido é ignorado."""
+    """Termina a sessão. Idempotente: token inválido é ignorado."""
     if not raw_refresh:
         return
     try:
@@ -186,12 +186,12 @@ def logout(*, raw_refresh: str | None) -> None:
 
 
 def revoke_all_sessions(user: User) -> None:
-    """Invalida imediatamente todos os tokens do utilizador (RF-ACC-06)."""
+    """Invalida imediatamente todos os tokens do utilizador."""
     User.objects.filter(pk=user.pk).update(token_version=F("token_version") + 1)
     user.refresh_from_db(fields=["token_version"])
 
 
-# --- Palavra-passe (RF-ACC-04, RF-ACC-07 — Tarefa 2.5) ---------------------------
+# --- Palavra-passe ---------------------------
 
 
 def _send_email(to: str, subject: str, body: str) -> None:

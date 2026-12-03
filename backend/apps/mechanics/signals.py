@@ -1,5 +1,5 @@
 def create_default_specialties(sender, **kwargs) -> None:
-    """Após `migrate`, a oficina passa a ter as especialidades habituais (RF-MEC-02).
+    """Após `migrate`, a oficina passa a ter as especialidades habituais.
 
     Idempotente: só cria quando ainda não existe nenhuma especialidade, para não
     recriar as que o Administrador tenha removido ou renomeado.

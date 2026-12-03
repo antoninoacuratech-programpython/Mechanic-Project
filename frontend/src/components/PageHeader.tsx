@@ -16,7 +16,7 @@ interface PageHeaderProps {
 }
 
 /**
- * Topbar SysMach (GUIA-DE-ESTILO.md §3.2): faixa menta de 88 px com
+ * Topbar SysMach: faixa menta de 88 px com
  * breadcrumb + H1 à esquerda e as acções da página à direita (botões
  * "contained" em laranja de acento). Ocupa a largura toda do conteúdo.
  */

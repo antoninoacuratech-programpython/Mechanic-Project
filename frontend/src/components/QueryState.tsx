@@ -16,7 +16,7 @@ interface QueryStateProps<T> {
   children: (data: T) => ReactNode;
 }
 
-/** Estados de carregamento, erro e dados de uma consulta (especificação §10). */
+/** Estados de carregamento, erro e dados de uma consulta. */
 export function QueryState<T>({ query, loadingMessage, children }: QueryStateProps<T>) {
   if (query.isPending) return <LoadingState message={loadingMessage} />;
   if (query.error || query.data === undefined) {

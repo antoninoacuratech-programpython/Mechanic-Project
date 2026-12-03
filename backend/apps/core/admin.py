@@ -16,7 +16,7 @@ class OficinaAdmin(admin.ModelAdmin):
 
 @admin.register(AuditLog)
 class AuditLogAdmin(admin.ModelAdmin):
-    """Só de leitura (RF-AUD-03)."""
+    """Só de leitura."""
 
     list_display = ("created_at", "action", "actor_email", "entity_type", "ip_address")
     list_filter = ("action",)

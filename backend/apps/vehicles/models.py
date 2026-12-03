@@ -1,4 +1,4 @@
-"""Veículos (RF-VEH-01..07). O proprietário actual é um cliente."""
+"""Veículos. O proprietário actual é um cliente."""
 
 from django.core.validators import MinValueValidator
 from django.db import models
@@ -51,7 +51,7 @@ class Vehicle(BaseModel):
 
 
 class VehicleOwnership(BaseModel):
-    """Histórico de proprietários (RF-VEH-04). O registo aberto tem `end_date` nulo."""
+    """Histórico de proprietários. O registo aberto tem `end_date` nulo."""
 
     vehicle = models.ForeignKey(Vehicle, on_delete=models.CASCADE, related_name="ownerships")
     customer = models.ForeignKey(Customer, on_delete=models.PROTECT, related_name="+")
@@ -79,7 +79,7 @@ class MileageSource(models.TextChoices):
 
 
 class MileageReading(BaseModel):
-    """Leituras de quilometragem (RF-VEH-05). Imutáveis."""
+    """Leituras de quilometragem. Imutáveis."""
 
     vehicle = models.ForeignKey(Vehicle, on_delete=models.CASCADE, related_name="mileage_readings")
     value = models.PositiveIntegerField("quilometragem", validators=[MinValueValidator(0)])

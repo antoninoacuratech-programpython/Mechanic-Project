@@ -4,7 +4,7 @@ import { fontFamily } from './fonts';
 import { colors } from './tokens';
 
 /**
- * Tema React Native Paper do SysMach (GUIA-DE-ESTILO.md §2).
+ * Tema React Native Paper do SysMach.
  * - Primário marinho (acção principal); laranja é acento e foco.
  * - Tipografia Poppins com os pesos do guia por variante.
  */
@@ -65,7 +65,7 @@ export const paperTheme: MD3Theme = {
     onSecondaryContainer: colors.navy900,
     tertiary: colors.orange500,
     // O Paper pinta os campos "outlined" com `background`: o guia pede campos
-    // brancos (§4.2). O fundo menta das páginas vem dos tokens (Screen/AppShell).
+    // brancos. O fundo menta das páginas vem dos tokens (Screen/AppShell).
     background: colors.white,
     onBackground: colors.text,
     surface: colors.white,

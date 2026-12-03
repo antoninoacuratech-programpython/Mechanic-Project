@@ -15,7 +15,7 @@ interface ConfirmDialogProps {
   onDismiss: () => void;
 }
 
-/** Confirmação explícita para acções sensíveis (07 §8). */
+/** Confirmação explícita para acções sensíveis. */
 export function ConfirmDialog({
   visible,
   title,

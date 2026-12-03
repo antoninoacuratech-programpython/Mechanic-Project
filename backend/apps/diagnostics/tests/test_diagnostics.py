@@ -1,4 +1,4 @@
-"""Diagnósticos (Tarefa 3.5): recepção, checklist, conclusão, fotografias, âmbito."""
+"""Diagnósticos: recepção, checklist, conclusão, fotografias, âmbito."""
 
 import pytest
 from django.apps import apps as django_apps

@@ -43,7 +43,7 @@ class SkillLevel(models.TextChoices):
 
 
 class Mechanic(BaseModel):
-    # Opcional: há mecânicos sem acesso à aplicação (RF-MEC-01). Um utilizador
+    # Opcional: há mecânicos sem acesso à aplicação. Um utilizador
     # (perfil Mecânico) liga-se, no máximo, a uma ficha de mecânico.
     user = models.OneToOneField(
         settings.AUTH_USER_MODEL,

@@ -1,4 +1,4 @@
-"""Testes da API de autenticação (Tarefa 2.2, critérios de 01_REQUIREMENTS.md §5.2)."""
+"""Testes da API de autenticação."""
 
 from datetime import timedelta
 

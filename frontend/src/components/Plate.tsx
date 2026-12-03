@@ -4,7 +4,7 @@ import { Text } from 'react-native-paper';
 import { fontFamily } from '@/theme/fonts';
 import { colors } from '@/theme/tokens';
 
-/** Matrícula (GUIA-DE-ESTILO.md §4.9): sempre neste componente, nunca texto solto. */
+/** Matrícula: sempre neste componente, nunca texto solto. */
 export function Plate({ plate }: { plate: string }) {
   return (
     <View style={styles.plate} accessibilityLabel={`Matrícula ${plate}`}>

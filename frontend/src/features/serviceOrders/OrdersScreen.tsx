@@ -25,7 +25,7 @@ import { formatDate, formatKz } from '@/utils/format';
 import { useCreateOrder, useOrders } from './queries';
 
 export const ORDER_TONE: Record<OrderStatus, StatusTone> = {
-  // Badges fixos do guia (§4.6).
+  // Badges fixos do guia.
   ABERTA: 'info',
   EM_DIAGNOSTICO: 'diagnostic',
   AGUARDANDO_APROVACAO: 'warning',

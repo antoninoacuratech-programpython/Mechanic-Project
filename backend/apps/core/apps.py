@@ -2,10 +2,7 @@ from django.apps import AppConfig
 
 
 class CoreConfig(AppConfig):
-    """Infra-estrutura comum: identificação de pedidos, erros, saúde.
-
-    Os modelos abstractos (UUID, timestamps, tenant) entram na Fase 2.
-    """
+    """Infra-estrutura comum: identificação de pedidos, erros, saúde."""
 
     name = "apps.core"
     label = "core"

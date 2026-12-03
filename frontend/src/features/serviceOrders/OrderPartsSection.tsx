@@ -77,7 +77,7 @@ function MoveDialog({ order, move, onDismiss }: { order: ServiceOrderDetail; mov
 }
 
 /**
- * Peças do stock na OS (RF-SOR-10): quanto foi aprovado e quanto já saiu do
+ * Peças do stock na OS: quanto foi aprovado e quanto já saiu do
  * armazém. A saída é feita quando a peça é aplicada; o que sobrar volta ao stock.
  */
 export function OrderPartsSection({ order }: { order: ServiceOrderDetail }) {

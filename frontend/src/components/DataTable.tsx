@@ -20,12 +20,12 @@ interface DataTableProps<T> {
   rows: T[];
   rowKey: (row: T) => string;
   onRowPress?: (row: T) => void;
-  /** Rodapé "A mostrar X de Y" (§4.4). */
+  /** Rodapé "A mostrar X de Y". */
   total?: number;
 }
 
 /**
- * Tabela SysMach (GUIA-DE-ESTILO.md §4.4): cabeçalho #F1F1F1 12 px 500,
+ * Tabela SysMach: cabeçalho #F1F1F1 12 px 500,
  * linhas 13 px com padding 12/16 e borda inferior, números à direita.
  * Em ecrãs estreitos faz scroll horizontal em vez de esmagar as colunas.
  */

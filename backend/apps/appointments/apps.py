@@ -2,7 +2,7 @@ from django.apps import AppConfig
 
 
 class AppointmentsConfig(AppConfig):
-    """Agendamentos: calendário, conflitos e estados (RF-APP-01..05)."""
+    """Agendamentos: calendário, conflitos e estados."""
 
     name = "apps.appointments"
     label = "appointments"

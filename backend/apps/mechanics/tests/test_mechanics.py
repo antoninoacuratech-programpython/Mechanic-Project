@@ -1,4 +1,4 @@
-"""Mecânicos (Tarefa 3.3): perfil, especialidades, horário e ausências."""
+"""Mecânicos: perfil, especialidades, horário e ausências."""
 
 from datetime import UTC, datetime, time, timedelta
 

@@ -1,4 +1,4 @@
-"""Peças em orçamentos e OS com saída/devolução de stock (RF-SOR-10)."""
+"""Peças em orçamentos e OS com saída/devolução de stock."""
 
 from decimal import Decimal
 

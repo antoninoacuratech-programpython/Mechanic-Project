@@ -6,7 +6,7 @@ import { AppShell, type NavItem } from '@/navigation/AppShell';
 import { homeFor } from '@/navigation/destination';
 import type { Role } from '@/types/api';
 
-// Menus por perfil (ADR-0019): cada perfil tem o seu painel e as suas secções.
+// Menus por perfil: cada perfil tem o seu painel e as suas secções.
 // Os grupos aparecem pela ordem dos itens.
 const PAINEL: NavItem = { group: 'Painéis', href: '/home', path: '/home', label: 'Painel', icon: 'gauge-high' };
 const CONTA: NavItem = { group: 'Conta', href: '/account', path: '/account', label: 'A minha conta', icon: 'circle-user' };

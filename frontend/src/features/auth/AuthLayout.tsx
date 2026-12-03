@@ -26,7 +26,7 @@ function hexToRgb(hex: string): [number, number, number] {
   return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
 }
 
-/** Gradiente vertical do login (§2.4) em faixas, sem dependências nativas. */
+/** Gradiente vertical do login em faixas, sem dependências nativas. */
 function Gradient() {
   const [from, to] = [hexToRgb(loginGradient.from), hexToRgb(loginGradient.to)];
   return (
@@ -51,7 +51,7 @@ interface AuthLayoutProps {
 }
 
 /**
- * Ecrãs de acesso SysMach (GUIA-DE-ESTILO §7, protótipos 01 e 02): gradiente,
+ * Ecrãs de acesso SysMach: gradiente,
  * logótipo no canto, cartão branco de raio 32 com sombra longa e avatar
  * marinho com o ícone da marca.
  */

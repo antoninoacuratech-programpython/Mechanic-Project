@@ -22,7 +22,7 @@ def customers_with_vehicle_count() -> QuerySet[Customer]:
 
 
 def search_filter(term: str) -> Q:
-    """Pesquisa por nome, NIF, e-mail, telefone (normalizado) ou matrícula (RF-CUS-03)."""
+    """Pesquisa por nome, NIF, e-mail, telefone (normalizado) ou matrícula."""
     term = (term or "").strip()
     if not term:
         return Q()

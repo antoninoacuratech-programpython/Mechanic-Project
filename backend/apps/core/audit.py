@@ -1,4 +1,4 @@
-"""Escrita de registos de auditoria (06_SECURITY.md §6).
+"""Escrita de registos de auditoria.
 
 Chamado pelos services nas operações críticas. Nunca guarda palavras-passe,
 tokens nem outros segredos em `changes`.

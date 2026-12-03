@@ -12,7 +12,7 @@ interface EmptyStateProps {
   action?: ReactNode;
 }
 
-/** Estado vazio obrigatório em listas (especificação §10). */
+/** Estado vazio obrigatório em listas. */
 export function EmptyState({ icon, title, description, action }: EmptyStateProps) {
   return (
     <View style={styles.container}>

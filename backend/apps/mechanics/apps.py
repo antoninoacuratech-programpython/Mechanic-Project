@@ -3,9 +3,9 @@ from django.db.models.signals import post_migrate
 
 
 class MechanicsConfig(AppConfig):
-    """Mecânicos: perfil técnico, especialidades, horário e ausências (RF-MEC-01..03).
+    """Mecânicos: perfil técnico, especialidades, horário e ausências.
 
-    Tarefas e produtividade pertencem às OS e relatórios (02 §2, ADR-0006).
+    Tarefas e produtividade pertencem às OS e relatórios.
     """
 
     name = "apps.mechanics"

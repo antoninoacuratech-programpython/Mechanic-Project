@@ -10,8 +10,8 @@ interface StatusChipProps {
 }
 
 /**
- * Badge de estado (GUIA-DE-ESTILO.md §4.7): pill 24 px, 11 px 500, ponto de
- * 6 px da cor do texto. Estado sempre com texto, nunca só cor (§8).
+ * Badge de estado: pill 24 px, 11 px 500, ponto de
+ * 6 px da cor do texto. Estado sempre com texto, nunca só cor.
  */
 export function StatusChip({ label, tone }: StatusChipProps) {
   const palette = statusColors[tone];

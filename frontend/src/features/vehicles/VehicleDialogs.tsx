@@ -290,7 +290,7 @@ export function MileageDialog({ vehicle, onDismiss }: VehicleActionProps) {
       notify('Quilometragem registada.');
       onDismiss();
     } catch (error) {
-      // Valor inferior ao actual: o backend exige uma justificação (RF-VEH-05).
+      // Valor inferior ao actual: o backend exige uma justificação.
       if (error instanceof ApiError && error.code === 'MILEAGE_DECREASE_REQUIRES_REASON') {
         setNeedsReason(true);
         setError('override_reason', { type: 'server', message: error.message });

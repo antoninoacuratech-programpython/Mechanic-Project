@@ -197,7 +197,7 @@ def set_mechanic_active(*, mechanic: Mechanic, active: bool, request=None) -> Me
     return mechanic
 
 
-# --- Horário semanal (RF-MEC-03) ----------------------------------------------------
+# --- Horário semanal ----------------------------------------------------
 
 
 def _bad_schedule(message: str, code: str, **details) -> DomainError:
@@ -236,7 +236,7 @@ def set_schedule(*, mechanic: Mechanic, slots: list[dict], request=None) -> list
     return created
 
 
-# --- Ausências (RF-MEC-03) ----------------------------------------------------------
+# --- Ausências ----------------------------------------------------------
 
 
 def add_absence(

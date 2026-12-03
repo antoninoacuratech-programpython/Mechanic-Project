@@ -107,7 +107,7 @@ def test_endpoints_are_private_by_default(api_client, settings):
     settings.ROOT_URLCONF = __name__
     response = api_client.get("/private/")
 
-    # Sem autenticação configurada (Fase 1), o DRF responde 403.
+    # Sem autenticação configurada, o DRF responde 403.
     assert response.status_code in (401, 403)
     _assert_error_shape(response.json())
 

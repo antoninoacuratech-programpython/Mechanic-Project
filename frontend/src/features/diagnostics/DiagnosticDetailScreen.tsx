@@ -107,7 +107,7 @@ function PhotoTile({ photo, onRemove }: { photo: DiagnosticPhoto; onRemove?: () 
   );
 }
 
-/** Abre o selector de ficheiros do browser (Web). Câmara no telemóvel chega na Fase 6. */
+/** Abre o selector de ficheiros do browser (Web). */
 function pickImageFile(): Promise<File | null> {
   return new Promise((resolve) => {
     const input = document.createElement('input');
@@ -434,7 +434,7 @@ function DiagnosticEditor({ diagnostic }: { diagnostic: DiagnosticDetail }) {
                   </Button>
                 </View>
               ) : (
-                <Text style={styles.muted}>A câmara no telemóvel chega com a app móvel (Fase 6).</Text>
+                <Text style={styles.muted}>A câmara no telemóvel chega com a app móvel.</Text>
               )
             ) : null}
           </Section>

@@ -1,4 +1,4 @@
-"""O schema OpenAPI tem de ser gerado sem erros nem avisos (RNF-19)."""
+"""O schema OpenAPI tem de ser gerado sem erros nem avisos."""
 
 from django.core.management import call_command
 

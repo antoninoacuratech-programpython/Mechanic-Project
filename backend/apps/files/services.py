@@ -1,4 +1,4 @@
-"""Guardar, servir e apagar ficheiros (ADR-0010; 06_SECURITY.md — Uploads).
+"""Guardar, servir e apagar ficheiros (Uploads).
 
 Regras:
 - o tipo é identificado pelo **conteúdo** (assinatura dos primeiros bytes), nunca

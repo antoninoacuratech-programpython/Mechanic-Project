@@ -1,7 +1,7 @@
 /**
  * Erros da camada de comunicação com a API.
  *
- * O backend devolve sempre o formato de 05_API_DOCUMENTATION.md §4:
+ * O backend devolve sempre o formato:
  *   { "error": { code, message, details, fields, request_id } }
  */
 

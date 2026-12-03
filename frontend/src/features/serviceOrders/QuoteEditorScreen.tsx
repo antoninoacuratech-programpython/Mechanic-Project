@@ -108,7 +108,7 @@ function CatalogPicker({ onPick }: { onPick: (line: DraftLine) => void }) {
   );
 }
 
-/** Peças do inventário: preço de venda e stock disponível (RF-SOR-10). */
+/** Peças do inventário: preço de venda e stock disponível. */
 function PartPicker({ onPick }: { onPick: (line: DraftLine) => void }) {
   const [term, setTerm] = useState('');
   const search = useDebounced(term.trim());

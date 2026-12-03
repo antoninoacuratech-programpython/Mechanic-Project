@@ -1,5 +1,5 @@
 /**
- * Web: o refresh token vive num cookie HttpOnly gerido pelo browser (ADR-0007).
+ * Web: o refresh token vive num cookie HttpOnly gerido pelo browser.
  * O JavaScript não o lê nem o guarda — estas funções não fazem nada na Web.
  * A versão mobile está em `refreshStorage.native.ts` (SecureStore).
  */

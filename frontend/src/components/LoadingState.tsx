@@ -7,7 +7,7 @@ interface LoadingStateProps {
   message?: string;
 }
 
-/** Estado de carregamento obrigatório em ecrãs com dados (especificação §10). */
+/** Estado de carregamento obrigatório em ecrãs com dados. */
 export function LoadingState({ message = 'A carregar…' }: LoadingStateProps) {
   return (
     <View style={styles.container} accessibilityRole="progressbar" accessibilityLabel={message}>

@@ -182,7 +182,7 @@ interface Props {
   onDismiss: () => void;
 }
 
-/** Disponibilidade do mecânico: horário semanal e ausências (RF-MEC-03). */
+/** Disponibilidade do mecânico: horário semanal e ausências. */
 export function AvailabilityDialog({ mechanic, onDismiss }: Props) {
   const canEditSchedule = usePermission('mechanics.manage');
   const canEditAbsences = usePermission('mechanics.absences');

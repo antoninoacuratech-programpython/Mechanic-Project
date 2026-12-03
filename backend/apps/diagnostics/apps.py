@@ -3,7 +3,7 @@ from django.db.models.signals import post_migrate
 
 
 class DiagnosticsConfig(AppConfig):
-    """Diagnósticos: recepção técnica, checklist, problemas, recomendações, fotos (RF-DIA)."""
+    """Diagnósticos: recepção técnica, checklist, problemas, recomendações, fotos."""
 
     name = "apps.diagnostics"
     label = "diagnostics"

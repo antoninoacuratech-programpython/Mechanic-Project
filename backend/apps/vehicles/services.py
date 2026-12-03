@@ -125,7 +125,7 @@ def update_vehicle(*, vehicle: Vehicle, request=None, **data) -> Vehicle:
 
 @transaction.atomic
 def transfer_ownership(*, vehicle: Vehicle, customer: Customer, request=None) -> Vehicle:
-    """Muda o proprietário mantendo o histórico (RF-VEH-04)."""
+    """Muda o proprietário mantendo o histórico."""
     if customer.id == vehicle.customer_id:
         raise DomainError("O cliente indicado já é o proprietário.", code="SAME_OWNER")
     ensure_customer_active(customer)
@@ -156,7 +156,7 @@ def record_mileage(
     actor=None,
     request=None,
 ) -> MileageReading:
-    """Regista uma leitura. Valor inferior ao actual exige justificação (RF-VEH-07),
+    """Regista uma leitura. Valor inferior ao actual exige justificação,
     ex.: substituição do painel de instrumentos."""
     vehicle = Vehicle.objects.select_for_update(of=("self",)).get(pk=vehicle.pk)
     override_reason = (override_reason or "").strip()

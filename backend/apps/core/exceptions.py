@@ -1,4 +1,4 @@
-"""Formato único de erros da API (05_API_DOCUMENTATION.md §4).
+"""Formato único de erros da API.
 
     {"error": {"code", "message", "details", "fields", "request_id"}}
 

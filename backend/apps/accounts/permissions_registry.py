@@ -2,7 +2,7 @@
 
 Cada permissão é um código `<domínio>.<acção>` associado aos perfis que a
 detêm. Os endpoints declaram o código exigido por acção; nunca verificam
-perfis directamente. Três perfis (ADR-0019): Administrador, Recepcionista e
+perfis directamente. Três perfis: Administrador, Recepcionista e
 Mecânico.
 """
 
