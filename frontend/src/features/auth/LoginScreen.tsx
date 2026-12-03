@@ -14,7 +14,7 @@ import { colors, radius, spacing, statusColors } from '@/theme/tokens';
 import { readFieldValue } from '@/utils/autofill';
 import { applyFieldErrors } from '@/utils/formErrors';
 
-import { AuthLayout } from './AuthLayout';
+import { AuthLayout, useCompactAuth } from './AuthLayout';
 import { type LoginForm, loginSchema } from './schemas';
 
 const FIELD_IDS = { email: 'login-email', password: 'login-password' } as const;
@@ -42,14 +42,15 @@ interface LoginFieldProps extends Omit<TextInputProps, 'value' | 'onChangeText'>
  */
 function LoginField({ control, name, label, icon, trailing, ...props }: LoginFieldProps) {
   const [focused, setFocused] = useState(false);
+  const compact = useCompactAuth();
   return (
     <Controller
       control={control}
       name={name}
       render={({ field: { onChange, onBlur, value }, fieldState: { error } }) => (
         <View>
-          <View style={[styles.field, focused && styles.fieldFocused, error && styles.fieldError]}>
-            <View style={styles.addon}>
+          <View style={[styles.field, compact && styles.fieldCompact, focused && styles.fieldFocused, error && styles.fieldError]}>
+            <View style={[styles.addon, compact && styles.addonCompact]}>
               <FontAwesome6 name={icon} size={18} color={colors.label} solid />
             </View>
             <TextInput
@@ -84,6 +85,7 @@ export function LoginScreen() {
   const router = useRouter();
   const [formError, setFormError] = useState<string | null>(null);
   const [showPassword, setShowPassword] = useState(false);
+  const compact = useCompactAuth();
   const { control, handleSubmit, setError, setValue, getValues, formState } = useForm<LoginForm>({
     resolver: zodResolver(loginSchema),
     defaultValues: { email: '', password: '' },
@@ -163,7 +165,7 @@ export function LoginScreen() {
         buttonColor={colors.navy}
         textColor={colors.white}
         style={styles.button}
-        contentStyle={styles.buttonContent}
+        contentStyle={compact ? styles.buttonContentCompact : styles.buttonContent}
         labelStyle={styles.buttonLabel}
       >
         Entrar
@@ -183,9 +185,11 @@ const styles = StyleSheet.create({
     borderWidth: 2,
     borderColor: 'transparent',
   },
+  fieldCompact: { height: 52 },
   fieldFocused: { borderColor: colors.orange500 },
   fieldError: { borderColor: colors.error },
   addon: { width: 64, backgroundColor: colors.border, alignItems: 'center', justifyContent: 'center' },
+  addonCompact: { width: 52 },
   input: {
     flex: 1,
     paddingHorizontal: 20,
@@ -213,6 +217,7 @@ const styles = StyleSheet.create({
   },
   button: { borderRadius: radius.sm, marginTop: spacing.sm },
   buttonContent: { height: 64 },
+  buttonContentCompact: { height: 52 },
   buttonLabel: { fontSize: 17, letterSpacing: 3.7, fontFamily: fontFamily(600), fontWeight: '600' },
   help: { color: colors.textMuted, fontSize: 13, lineHeight: 19, textAlign: 'center' },
 });
