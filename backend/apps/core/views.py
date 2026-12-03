@@ -3,6 +3,10 @@
 São os únicos endpoints públicos da Fase 1 e não revelam detalhes internos.
 """
 
+from pathlib import Path
+
+from django.conf import settings
+from django.http import FileResponse, Http404, HttpRequest
 from drf_spectacular.utils import extend_schema
 from rest_framework import status
 from rest_framework.permissions import AllowAny
@@ -27,6 +31,14 @@ class LivenessView(APIView):
     )
     def get(self, request: Request) -> Response:
         return Response({"status": "ok"})
+
+
+def frontend_index(request: HttpRequest) -> FileResponse:
+    """index.html do build Web; as rotas da SPA são resolvidas no browser."""
+    index = Path(settings.FRONTEND_DIST) / "index.html"
+    if not index.is_file():
+        raise Http404
+    return FileResponse(index.open("rb"), content_type="text/html; charset=utf-8")
 
 
 class ReadinessView(APIView):

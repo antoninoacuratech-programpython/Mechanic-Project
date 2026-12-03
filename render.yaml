@@ -1,0 +1,44 @@
+# Blueprint do Render: Dashboard → New → Blueprint → escolher este repositório.
+# Um serviço Web (API + aplicação Web) e um Key Value (Redis) para a cache, o
+# bloqueio de login e os limites de pedidos. A base de dados é a Neon (externa).
+services:
+  - type: web
+    name: sysmach
+    runtime: docker
+    plan: free
+    # Ohio = us-east-2, a mesma região da base de dados Neon (latência mínima).
+    region: ohio
+    dockerfilePath: ./Dockerfile
+    dockerContext: .
+    autoDeploy: true
+    envVars:
+      # Endereço da Neon (com -pooler). Pedido ao criar o Blueprint; nunca no git.
+      - key: DATABASE_URL
+        sync: false
+      - key: DJANGO_SECRET_KEY
+        generateValue: true
+      - key: JWT_SIGNING_KEY
+        generateValue: true
+      - key: REDIS_URL
+        fromService:
+          type: keyvalue
+          name: sysmach-cache
+          property: connectionString
+      # Sem worker Celery no plano gratuito: as tarefas (e-mails) correm no pedido.
+      - key: CELERY_TASK_ALWAYS_EAGER
+        value: "true"
+      # Caminho do admin do Django (ex.: gestao-7f3k). Vazio = "admin".
+      - key: DJANGO_ADMIN_URL
+        sync: false
+      - key: GUNICORN_WORKERS
+        value: "2"
+      - key: DATABASE_CONNECT_TIMEOUT
+        value: "10"
+
+  - type: keyvalue
+    name: sysmach-cache
+    plan: free
+    region: ohio
+    maxmemoryPolicy: allkeys-lru
+    # Só acessível pelos serviços do Render (rede privada).
+    ipAllowList: []

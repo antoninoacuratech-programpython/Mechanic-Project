@@ -23,7 +23,8 @@ COPY requirements/ requirements/
 RUN pip install -r requirements/prod.txt
 COPY . .
 RUN sed -i 's/\r$//' scripts/entrypoint.sh && chmod +x scripts/entrypoint.sh \
-    && DJANGO_SECRET_KEY=build-only DATABASE_URL=postgres://x@localhost/x REDIS_URL=redis://localhost \
+    && DJANGO_SECRET_KEY=build-only JWT_SIGNING_KEY=build-only-jwt \
+       DATABASE_URL=postgres://x@localhost/x REDIS_URL=redis://localhost \
        DJANGO_SETTINGS_MODULE=config.settings.prod python manage.py collectstatic --noinput \
     && chown -R app:app /app/media /app/static
 ENV DJANGO_SETTINGS_MODULE=config.settings.prod

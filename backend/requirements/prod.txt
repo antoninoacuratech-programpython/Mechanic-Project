@@ -1,3 +1,4 @@
 -r base.txt
 
 gunicorn>=23,<24
+whitenoise>=6.8,<7             # ficheiros estáticos e build Web (Render)

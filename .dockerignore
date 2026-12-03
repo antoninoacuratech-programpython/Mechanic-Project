@@ -1,0 +1,22 @@
+# Contexto do Dockerfile da raiz (Render). Nunca enviar segredos nem dados locais.
+.git/
+**/.env
+**/.env.*
+!**/.env.example
+docs/
+
+backend/.venv/
+backend/**/__pycache__/
+backend/.pytest_cache/
+backend/.ruff_cache/
+backend/*.sqlite3*
+backend/.*credentials.json
+backend/media/*
+backend/static/*
+backend/htmlcov/
+backend/.coverage
+
+frontend/node_modules/
+frontend/dist/
+frontend/.expo/
+frontend/web-build/

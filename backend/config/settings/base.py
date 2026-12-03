@@ -118,6 +118,10 @@ else:
     DATABASES["default"].setdefault("OPTIONS", {})["connect_timeout"] = env.int(
         "DATABASE_CONNECT_TIMEOUT", default=5
     )
+    # Ligação por pooler (PgBouncer em modo transacção, ex.: Neon "-pooler"): os
+    # cursores do lado do servidor não sobrevivem entre transacções.
+    if "pooler" in (DATABASES["default"].get("HOST") or ""):
+        DATABASES["default"]["DISABLE_SERVER_SIDE_CURSORS"] = True
 
 # ADR-0004: chaves primárias UUID são declaradas explicitamente nos modelos
 # abstractos de `core` (Fase 2). Este valor aplica-se só a modelos de terceiros.
@@ -175,6 +179,9 @@ STATIC_URL = "static/"
 STATIC_ROOT = BASE_DIR / "static"
 MEDIA_URL = "media/"
 MEDIA_ROOT = BASE_DIR / "media"
+# Build Web do Expo (`expo export`) servido pelo próprio Django, na mesma origem da
+# API (o cookie de refresh é SameSite=Strict). Vazio = não servir (desenvolvimento).
+FRONTEND_DIST = env("FRONTEND_DIST", default="")
 DATA_UPLOAD_MAX_MEMORY_SIZE = 10 * 1024 * 1024
 FILE_UPLOAD_MAX_MEMORY_SIZE = 10 * 1024 * 1024
 # Tecto do corpo do pedido, verificado antes da leitura (ficheiro de 10 MB + campos).
@@ -285,8 +292,9 @@ CELERY_TIMEZONE = TIME_ZONE
 CELERY_TASK_ACKS_LATE = True
 CELERY_TASK_REJECT_ON_WORKER_LOST = True
 CELERY_WORKER_PREFETCH_MULTIPLIER = 1
-# Sem broker (modo local sem Redis): as tarefas executam no próprio pedido.
-CELERY_TASK_ALWAYS_EAGER = not CELERY_BROKER_URL
+# Sem broker (modo local sem Redis) ou sem worker (ex.: plano gratuito do Render):
+# as tarefas executam no próprio pedido.
+CELERY_TASK_ALWAYS_EAGER = env.bool("CELERY_TASK_ALWAYS_EAGER", default=not CELERY_BROKER_URL)
 
 # --- Logs -------------------------------------------------------------------
 
