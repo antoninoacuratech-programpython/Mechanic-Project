@@ -91,8 +91,14 @@ def test_post_migrate_handler_is_idempotent():
 # --- Abertura ----------------------------------------------------------------------
 
 
+def test_reception_reads_but_does_not_record_diagnostics(as_role, setup):
+    client = as_role(Role.RECEPTIONIST)
+    assert client.get(LIST).status_code == 200
+    assert client.post(LIST, payload(setup)).status_code == 403
+
+
 def test_open_diagnostic_records_mileage_and_symptoms(as_role, setup):
-    response = as_role(Role.RECEPTIONIST).post(LIST, payload(setup))
+    response = as_role(Role.WORKSHOP_CHIEF).post(LIST, payload(setup))
 
     assert response.status_code == 201, response.json()
     body = response.json()
@@ -132,7 +138,7 @@ def test_from_appointment_fills_data_and_starts_service(as_role, setup):
         assigned_mechanic=setup["mechanic"],
         status=AppointmentStatus.CONFIRMADO,
     )
-    client = as_role(Role.RECEPTIONIST)
+    client = as_role(Role.WORKSHOP_CHIEF)
     body = {
         "appointment": str(appointment.pk),
         "mileage_in": 41_000,

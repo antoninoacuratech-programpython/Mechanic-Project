@@ -51,3 +51,21 @@ def tasks_for_user(user: User) -> QuerySet[ServiceOrderTask]:
         mechanic = mechanic_for_user(user)
         queryset = queryset.none() if mechanic is None else queryset.filter(mechanic=mechanic)
     return queryset.select_related("service_order", "service_order__vehicle", "mechanic")
+
+
+def part_requests_for_user(user: User):
+    """Pedidos de peças das OS visíveis ao utilizador."""
+    from .models import PartRequest
+
+    return PartRequest.objects.filter(service_order__in=orders_for_user(user)).select_related(
+        "service_order",
+        "service_order__vehicle",
+        "item",
+        "item__part",
+        "task",
+        "requested_by",
+        "validated_by",
+        "reserved_by",
+        "delivered_by",
+        "purchase_item__purchase_order",
+    )

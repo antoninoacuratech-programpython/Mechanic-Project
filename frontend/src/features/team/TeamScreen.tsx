@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { StyleSheet, View } from 'react-native';
-import { Card, IconButton, SegmentedButtons, Text } from 'react-native-paper';
+import { Card, Chip, IconButton, Text } from 'react-native-paper';
 
 import { Button } from '@/components/Button';
 import { ConfirmDialog } from '@/components/ConfirmDialog';
@@ -9,6 +9,7 @@ import { PageHeader } from '@/components/PageHeader';
 import { QueryState } from '@/components/QueryState';
 import { Screen } from '@/components/Screen';
 import { StatusChip } from '@/components/StatusChip';
+import { ADMIN_ONLY_ROLES, assignableRoles, ROLES } from '@/constants/roles';
 import { useAuth, usePermission } from '@/contexts/AuthContext';
 import { useFeedback } from '@/contexts/FeedbackContext';
 import { colors, spacing } from '@/theme/tokens';
@@ -21,9 +22,7 @@ type Filter = 'ALL' | Role;
 
 const FILTERS: { value: Filter; label: string }[] = [
   { value: 'ALL', label: 'Todos' },
-  { value: 'ADMIN', label: 'Administradores' },
-  { value: 'RECEPTIONIST', label: 'Recepcionistas' },
-  { value: 'MECHANIC', label: 'Mecânicos' },
+  ...ROLES.map((role) => ({ value: role.value, label: role.plural })),
 ];
 
 export function TeamScreen() {
@@ -61,23 +60,26 @@ export function TeamScreen() {
           ) : null
         }
       />
-      <SegmentedButtons
-        value={filter}
-        onValueChange={(value) => setFilter(value as Filter)}
-        buttons={FILTERS.map((item) => ({ value: item.value, label: item.label }))}
-      />
+      <View style={styles.filters}>
+        {FILTERS.map((item) => (
+          <Chip key={item.value} selected={filter === item.value} showSelectedOverlay onPress={() => setFilter(item.value)}>
+            {item.label}
+          </Chip>
+        ))}
+      </View>
       <QueryState query={members} loadingMessage="A carregar utilizadores…">
         {(page) =>
           page.results.length === 0 ? (
             <EmptyState
               icon="account-group-outline"
               title="Sem utilizadores"
-              description="Crie o acesso de recepcionistas e mecânicos com «Novo utilizador»."
+              description="Crie o acesso da equipa com «Novo utilizador»."
             />
           ) : (
             <View style={styles.list}>
               {page.results.map((member) => {
                 const isSelf = member.id === session?.user.id;
+                const editable = canManage && (session?.role === 'ADMIN' || !ADMIN_ONLY_ROLES.includes(member.role));
                 return (
                   <Card key={member.id} mode="outlined" style={!member.is_active && styles.inactive}>
                     <Card.Content style={styles.row}>
@@ -95,7 +97,7 @@ export function TeamScreen() {
                           {!member.is_active ? <StatusChip label="Desactivado" tone="danger" /> : null}
                         </View>
                       </View>
-                      {canManage ? (
+                      {editable ? (
                         <View style={styles.actions}>
                           <IconButton
                             icon="account-edit-outline"
@@ -124,7 +126,7 @@ export function TeamScreen() {
       <MemberDialog
         visible={dialog !== null}
         member={dialog?.member ?? null}
-        defaultRole={filter === 'ALL' ? 'RECEPTIONIST' : filter}
+        defaultRole={filter === 'ALL' || !assignableRoles(session?.role).includes(filter) ? 'RECEPTIONIST' : filter}
         onDismiss={() => setDialog(null)}
       />
       <ConfirmDialog
@@ -147,6 +149,7 @@ export function TeamScreen() {
 
 const styles = StyleSheet.create({
   list: { gap: spacing.md },
+  filters: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm },
   inactive: { opacity: 0.7 },
   row: { flexDirection: 'row', alignItems: 'center', gap: spacing.md },
   texts: { flex: 1, gap: spacing.xs },

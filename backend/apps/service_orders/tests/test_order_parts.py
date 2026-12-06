@@ -11,7 +11,6 @@ from apps.customers.tests.factories import CustomerFactory
 from apps.inventory import services as inventory
 from apps.inventory.models import MovementType, ReferenceType, StockMovement
 from apps.inventory.tests.factories import PartFactory
-from apps.mechanics.tests.factories import MechanicFactory
 from apps.service_orders.models import ServiceOrderItem
 from apps.vehicles.tests.factories import VehicleFactory
 
@@ -66,7 +65,10 @@ def approved_order(client, setup, quantity="3"):
         },
     ).json()
     client.post(url("quote", quote["id"], "send"))
-    client.post(url("quote", quote["id"], "decide"), {"approve": True, "channel": "PRESENCIAL"})
+    client.post(
+        url("quote", quote["id"], "decide"),
+        {"approve": True, "channel": "PRESENCIAL", "decided_by_name": "Cliente"},
+    )
     detail = client.get(url("order", order["id"])).json()
     part_line = next(i for i in detail["items"] if i["item_type"] == "PART")
     return detail, part_line
@@ -189,36 +191,23 @@ def test_parts_only_while_order_in_progress(as_role, setup):
     assert code(response) == "ORDER_NOT_IN_PROGRESS"
 
 
-def test_mechanic_issues_parts_only_on_own_order(as_role, mechanic_user, setup):
-    admin = as_role(Role.ADMIN)
-    mine, mine_line = approved_order(admin, setup)
-    other, other_line = approved_order(admin, setup)
-    admin.post(
-        TASKS,
-        {
-            "service_order": mine["id"],
-            "mechanic": str(mechanic_user.mechanic_profile.pk),
-            "title": "Mudar filtro",
-        },
-    )
-    admin.post(
-        TASKS,
-        {"service_order": other["id"], "mechanic": str(MechanicFactory().pk), "title": "Outro"},
-    )
-    mechanic = as_role(Role.MECHANIC)
-
-    allowed = mechanic.post(
-        url("order", mine["id"], "issue-parts"),
-        {"lines": [{"item": mine_line["id"], "quantity": "1"}]},
-    )
-    hidden = mechanic.post(
-        url("order", other["id"], "issue-parts"),
-        {"lines": [{"item": other_line["id"], "quantity": "1"}]},
-    )
-
-    assert allowed.status_code == 200
-    assert hidden.status_code == 404
-    assert stock(setup) == Decimal("9")
+@pytest.mark.parametrize(
+    ("role", "allowed"),
+    [
+        (Role.WAREHOUSE, True),
+        (Role.MANAGER, True),
+        (Role.RECEPTIONIST, False),
+        (Role.WORKSHOP_CHIEF, False),
+        (Role.MECHANIC, False),
+        (Role.CASHIER, False),
+    ],
+)
+def test_only_warehouse_and_direction_issue_parts(as_role, setup, role, allowed):
+    detail, line = approved_order(as_role(Role.ADMIN), setup)
+    body = {"lines": [{"item": line["id"], "quantity": "1"}]}
+    response = as_role(role).post(url("order", detail["id"], "issue-parts"), body)
+    assert (response.status_code == 200) is allowed, response.content
+    assert stock(setup) == (Decimal("9") if allowed else Decimal("10"))
 
 
 def test_order_part_movements_are_corrected_in_the_order(as_role, setup):

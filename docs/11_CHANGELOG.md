@@ -4,6 +4,87 @@ Formato inspirado em *Keep a Changelog*. Versões da aplicação seguirão SemVe
 
 ## [Não publicado]
 
+### 2026-12-06 — Relatórios por perfil, RH e auditoria
+#### Adicionado
+- App `reports`: `GET /reports/orders/`, `/financial/`, `/productivity/`, `/inventory/` com `from`/`to`; permissões `reports.orders`, `reports.financial`, `reports.productivity`, `reports.inventory` (o Mecânico só vê a sua produtividade).
+- `GET /audit-logs/`, `/audit-logs/{id}/`, `/audit-logs/actions/` (`audit.view`, Direcção; só leitura).
+- App `hr`: remuneração (salário base e comissão) com histórico (`GET/POST /hr/compensations/`; registos não editáveis; 409 `COMPENSATION_DATE_EXISTS`; só o Administrador define a da Direcção), colaboradores (`/staff/`) e folha do mês (`/payroll/`). Permissões `hr.view`, `hr.manage`.
+- Ecrãs Relatórios, Recursos humanos e Auditoria no novo grupo Gestão do menu.
+- Migration `hr.0001`.
+
+### 2026-12-04 — Facturação interna e caixa
+#### Adicionado
+- App `billing`: documento de cobrança interno e não fiscal (`DC-<ANO>-<NNNNNN>`) emitido de uma OS concluída, com retrato das linhas, do emitente e do cliente, e o n.º da factura do software certificado (`POST /invoices/`, `/fiscal-number/`).
+- Pagamentos parciais com recibo próprio (`RC-<ANO>-<NNNNNN>`; `POST /invoices/{id}/pay/`; 409 `PAYMENT_EXCEEDS_BALANCE`), estorno pela Direcção (`POST /payments/{id}/reverse/`), anulação pela Direcção sem pagamentos válidos (`/cancel/`; 409 `INVOICE_HAS_PAYMENTS`) e rectificação (o novo documento substitui o anulado).
+- Entrega a crédito autorizada pela Direcção (`/credit/`), dívidas por cliente (`GET /invoices/debts/`) e caixa do dia por meio de pagamento (`GET /payments/summary/`).
+- Permissões `billing.view`, `billing.issue`, `billing.receive`, `billing.reverse`, `billing.cancel`, `billing.credit`.
+- Ecrã Caixa, secção Cobrança na OS, documento e recibo imprimíveis, estado do pagamento em Entregar veículo.
+- Migration `billing.0001`.
+#### Alterado
+- Entregar o veículo exige o documento pago ou crédito autorizado (409 `DELIVERY_NOT_INVOICED`, `DELIVERY_NOT_PAID`); OS sem valor entregam-se sem documento.
+- Reabrir uma OS com documento em vigor exige anulá-lo (409 `ORDER_INVOICED`).
+- Lista de OS: campo `billing` e filtro `invoiced`.
+
+### 2026-12-04 — Controlo de qualidade com checklist
+#### Adicionado
+- `GET /service-orders/quality-checklist/` (pontos da checklist) e `POST /service-orders/{id}/quality-check/` (`approve`, `items` com `label`/`ok`/`note`, `notes`, `road_test`, `mileage_out`; `service_orders.quality`). Aprovar conclui a OS; reprovar devolve-a à execução com o motivo. 403 `SELF_INSPECTION_NOT_ALLOWED` para quem trabalhou na OS.
+- Detalhe da OS: `quality_checks` (histórico das inspecções) e secção "Controlo de qualidade" com o formulário da checklist.
+- Migration `service_orders.0007`.
+#### Alterado
+- `POST /service-orders/{id}/transition/` deixa de aceitar saídas do controlo de qualidade (Concluída ou volta à execução): fazem-se pela inspecção.
+
+### 2026-12-04 — Compras e fornecedores
+#### Adicionado
+- App `purchasing`: `GET/POST /suppliers/`, `GET/PATCH /suppliers/{id}/` (`suppliers.view`/`suppliers.manage`: Armazém e Direcção; 409 `SUPPLIER_NIF_EXISTS`).
+- `GET/POST /purchase-orders/`, `GET/PATCH /purchase-orders/{id}/` (rascunho; `items` com `part`, `quantity`, `unit_cost`; `part_requests` liga pedidos de peças sem stock), `POST /{id}/submit/` (409 `PURCHASE_EMPTY`), `/decide/` (`purchases.approve`, Direcção; 403 `SELF_APPROVAL_NOT_ALLOWED`; rejeitar exige `note`), `/cancel/` (`reason`; antes de qualquer recepção), `/receive/` (`lines`, `supplier_document`; parcial ou total; 409 `RECEIPT_QUANTITY_EXCEEDED`).
+- A recepção dá entrada em stock (custo médio ponderado, movimento "Recepção de compra") e reserva os pedidos de peças ligados.
+- Pedidos de peças: `purchase_order` e `purchase_order_number`; botão "Comprar" nos pedidos sem stock.
+- Ecrãs Compras, detalhe do pedido de compra e Fornecedores.
+- Migrations `purchasing.0001` e `service_orders.0006`.
+
+### 2026-12-04 — Pedidos e reservas de peças
+#### Adicionado
+- `GET/POST /part-requests/` (`service_order`, `item`, `task`, `quantity`, `note`; filtros `status` com vírgulas e `service_order`). Permissão `part_requests.create` (Mecânico, Chefe, Direcção); pedido do Chefe/Direcção nasce validado. Não se pede mais do que o aprovado por aplicar (409 `PART_QUANTITY_EXCEEDED`).
+- `POST /part-requests/{id}/validate/` (`approve`, `note`; `part_requests.validate`), `/reserve/` e `/deliver/` (`inventory.issue`), `/cancel/` (quem pediu, o Chefe ou o Armazém).
+- Reserva: só stock livre (descontadas as reservas de outros pedidos); sem stock o pedido fica `SEM_STOCK` (aguarda compra). A entrega dá saída de stock na linha da OS.
+- Ecrã "Pedidos de peças" no menu Armazém e secção "Pedidos de peças" no detalhe da OS (botão "Pedir" nas linhas de peças).
+- Migration `service_orders.0005` (nova tabela).
+#### Alterado
+- Saída de peças na OS recusa consumir stock reservado para outros pedidos (409 `STOCK_RESERVED`).
+- Cancelar uma OS cancela os pedidos de peças em aberto.
+
+### 2026-12-04 — Orçamento: aprovações e excepções
+#### Adicionado
+- Limite de desconto por utilizador (`discount_limit`, % do valor bruto), editável na Equipa. A Direcção (`quotes.approve_discount`) não tem limite.
+- Enviar um orçamento com desconto acima do limite devolve 409 `DISCOUNT_APPROVAL_REQUIRED` (`details.percent`, `details.limit`). `POST /quotes/{id}/request-discount/` (`note`) e `POST /quotes/{id}/decide-discount/` (`approve`, `note`; recusar exige nota; quem pediu não decide: 403 `SELF_APPROVAL_NOT_ALLOWED`). A aprovação fixa a percentagem.
+- Detalhe do orçamento: `discount_percent`, estado e autores do pedido/decisão do desconto; filtro `?discount_approval=PENDENTE`.
+- Comprovativo da decisão do cliente: `GET/POST /quotes/{id}/decision-proof/` (fotografia ou PDF; só depois da decisão, 409 `QUOTE_NOT_DECIDED`; não se substitui, 409 `PROOF_ALREADY_STORED`).
+- `POST /service-orders/{id}/exceptional-start/` (`reason`; `service_orders.authorize_exception`, Direcção): de Aberta, Em diagnóstico ou Aguardando aprovação para Aprovada, com motivo no histórico e na auditoria.
+- Migrations `accounts.0003` e `service_orders.0004` (só acrescentam colunas).
+#### Alterado
+- Registar a decisão do cliente exige `decided_by_name`.
+#### Corrigido
+- Lista de orçamentos: `?status` aceita lista com vírgulas (o separador "Por decidir" vinha vazio).
+
+### 2026-12-04 — Recepção do veículo
+#### Adicionado
+- OS: reclamação do cliente, nível de combustível, estado do veículo e objectos deixados (no diálogo "Abrir ordem de serviço" e na secção "Recepção do veículo"); a OS aberta a partir de um diagnóstico herda a reclamação.
+- Fotografias da recepção (JPEG/PNG/WEBP, máx. 20): `GET/POST /service-orders/{id}/reception-photos/`, `GET /reception-photos/{id}/content/`, `DELETE /reception-photos/{id}/`.
+- `POST /service-orders/{id}/validate-reception/` (`service_orders.manage`): exige a reclamação; depois de validada, os dados e as fotografias da recepção ficam bloqueados (409 `RECEPTION_VALIDATED`). Prioridade, prazo e notas continuam editáveis.
+- Ficha de recepção imprimível (`/ficha/<id>`), com dados da oficina, cliente, veículo, estado, fotografias e linhas de assinatura.
+- Migration `service_orders.0003` (só acrescenta colunas e a tabela de fotografias).
+
+### 2026-12-04 — Processo da oficina: sete perfis e matriz de permissões
+#### Adicionado
+- Perfis Gerente, Chefe de oficina, Armazém e Caixa (além de Administrador, Recepcionista e Mecânico). Migration `accounts.0002` (só opções do campo).
+- Permissão `service_orders.quality`: concluir o controlo de qualidade é do Chefe de oficina e da Direcção.
+- Página inicial com atalhos para os perfis sem painel de indicadores (Armazém, Caixa).
+#### Alterado
+- Matriz de permissões segundo a especificação do cliente: a Recepção consulta diagnósticos sem os alterar; o Mecânico deixa de ver orçamentos e clientes; distribuir tarefas é do Chefe/Direcção; cancelar e reabrir OS é da Direcção; saída de peças por OS e custos de aquisição são do Armazém/Direcção.
+- Equipa: o Gerente gere utilizadores, mas só o Administrador gere Administradores e Gerentes (`ROLE_NOT_ALLOWED`, 403).
+- O Chefe de oficina pode ter ficha de mecânico; o painel dos mecânicos mostra a oficina inteira a todos os perfis excepto o Mecânico.
+- Frontend: o menu é montado a partir das permissões da sessão (sem menus fixos por perfil).
+
 ### 2026-11-25 — RF-SOR-10 Peças nas OS com baixa de stock
 #### Adicionado
 - Linhas de peça de orçamentos e OS podem ligar-se a uma peça do inventário (descrição e preço de venda por omissão); o editor de orçamentos tem "Adicionar peça do stock" com preço e stock disponível.

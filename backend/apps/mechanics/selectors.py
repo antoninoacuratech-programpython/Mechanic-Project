@@ -5,7 +5,7 @@ from datetime import datetime
 from django.db.models import QuerySet
 from django.utils import timezone
 
-from apps.accounts.models import Role, User
+from apps.accounts.models import TECHNICAL_ROLES, User
 
 from .models import Absence, Mechanic
 
@@ -22,10 +22,10 @@ def mechanic_for_user(user) -> Mechanic | None:
 
 
 def linkable_users() -> QuerySet[User]:
-    """Utilizadores activos com perfil Mecânico ainda sem ficha de mecânico."""
+    """Utilizadores técnicos activos ainda sem ficha de mecânico."""
     linked = Mechanic.objects.filter(user__isnull=False).values("user_id")
     return (
-        User.objects.filter(is_active=True, role=Role.MECHANIC)
+        User.objects.filter(is_active=True, role__in=TECHNICAL_ROLES)
         .exclude(id__in=linked)
         .order_by("first_name", "last_name")
     )

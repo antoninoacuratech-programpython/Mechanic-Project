@@ -64,7 +64,8 @@ def receptionist_user(db):
     from apps.accounts.models import Role
     from apps.accounts.tests.factories import UserFactory
 
-    return UserFactory(email="rececao@oficina.ao", role=Role.RECEPTIONIST)
+    # Limite de desconto típico do balcão; acima dele o gerente aprova.
+    return UserFactory(email="rececao@oficina.ao", role=Role.RECEPTIONIST, discount_limit=5)
 
 
 @pytest.fixture
@@ -89,6 +90,10 @@ def as_role(client_for, admin_user, receptionist_user, mechanic_user):
     }
 
     def make(role: str) -> APIClient:
+        if role not in users:
+            from apps.accounts.tests.factories import UserFactory
+
+            users[role] = UserFactory(email=f"{role.lower()}@oficina.ao", role=role)
         return client_for(users[role])
 
     return make

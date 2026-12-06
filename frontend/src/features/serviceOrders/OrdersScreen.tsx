@@ -61,6 +61,7 @@ export function NewOrderDialog({ visible, onDismiss }: { visible: boolean; onDis
   const [mileage, setMileage] = useState('');
   const [priority, setPriority] = useState<Priority>('NORMAL');
   const [notes, setNotes] = useState('');
+  const [complaint, setComplaint] = useState('');
   const [reason, setReason] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const vehicles = useVehicles({ customer: customer?.id, is_active: true }, Boolean(customer));
@@ -73,6 +74,7 @@ export function NewOrderDialog({ visible, onDismiss }: { visible: boolean; onDis
     setMileage('');
     setPriority('NORMAL');
     setNotes('');
+    setComplaint('');
     setReason(null);
     setError(null);
   }, [visible]);
@@ -90,6 +92,7 @@ export function NewOrderDialog({ visible, onDismiss }: { visible: boolean; onDis
         mileage_override_reason: reason ?? undefined,
         priority,
         customer_notes: notes,
+        customer_complaint: complaint,
       });
       onDismiss();
       router.push(`/orders/${order.id}`);
@@ -132,6 +135,7 @@ export function NewOrderDialog({ visible, onDismiss }: { visible: boolean; onDis
                 <TextInput dense mode="outlined" label="Motivo" value={reason} onChangeText={setReason} />
               </View>
             ) : null}
+            <TextInput mode="outlined" label="Reclamação do cliente" multiline value={complaint} onChangeText={setComplaint} />
             <Text variant="labelLarge">Prioridade</Text>
             <SegmentedButtons
               value={priority}

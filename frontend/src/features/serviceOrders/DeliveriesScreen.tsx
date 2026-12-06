@@ -12,6 +12,7 @@ import { Plate } from '@/components/Plate';
 import { QueryState } from '@/components/QueryState';
 import { Screen } from '@/components/Screen';
 import { SectionCard } from '@/components/SectionCard';
+import { StatusChip } from '@/components/StatusChip';
 import { usePermission } from '@/contexts/AuthContext';
 import { useFeedback } from '@/contexts/FeedbackContext';
 import { useDebounced } from '@/hooks/useDebounced';
@@ -48,7 +49,7 @@ export function DeliveriesScreen() {
 
   return (
     <Screen>
-      <PageHeader title="Entregar veículo" subtitle="Ordens de serviço concluídas, à espera de entrega ao cliente." />
+      <PageHeader title="Entregar veículo" subtitle="Ordens de serviço concluídas, à espera de entrega. A entrega exige o documento pago (ou crédito autorizado pela Direcção)." />
       <Searchbar placeholder="Número, matrícula ou cliente" value={search} onChangeText={setSearch} />
       <QueryState query={orders} loadingMessage="A carregar veículos prontos…">
         {(page) =>
@@ -84,6 +85,22 @@ export function DeliveriesScreen() {
                     ),
                   },
                   { key: 'total', title: 'Valor', align: 'right', minWidth: 130, render: (o) => <Cell strong>{Number(o.total) ? formatKz(o.total) : '—'}</Cell> },
+                  {
+                    key: 'payment',
+                    title: 'Pagamento',
+                    minWidth: 150,
+                    render: (o) => {
+                      if (Number(o.total) <= 0) return <StatusChip label="Sem valor" tone="delivered" />;
+                      if (!o.billing) return <StatusChip label="Sem documento" tone="danger" />;
+                      if (o.billing.status === 'PAGA') return <StatusChip label="Pago" tone="success" />;
+                      return (
+                        <View style={styles.vehicle}>
+                          <StatusChip label={o.billing.credit_authorized ? 'Crédito autorizado' : 'Por pagar'} tone={o.billing.credit_authorized ? 'info' : 'warning'} />
+                          <Text style={styles.muted}>{formatKz(o.billing.balance)} em dívida</Text>
+                        </View>
+                      );
+                    },
+                  },
                   {
                     key: 'deliver',
                     title: '',

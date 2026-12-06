@@ -25,7 +25,7 @@ import { formatDate, formatKz } from '@/utils/format';
 import { useCreateQuote, useQuotes } from './queries';
 import { QUOTE_TONE } from './QuoteEditorScreen';
 
-type Filter = 'open' | 'APROVADO' | 'all';
+type Filter = 'open' | 'APROVADO' | 'all' | 'discount';
 
 function NewQuoteDialog({ visible, onDismiss }: { visible: boolean; onDismiss: () => void }) {
   const router = useRouter();
@@ -89,13 +89,15 @@ export function QuotesScreen() {
   const router = useRouter();
   const canManage = usePermission('quotes.manage');
   const canCatalog = usePermission('catalog.manage');
+  const canApproveDiscounts = usePermission('quotes.approve_discount');
   const [search, setSearch] = useState('');
   const [filter, setFilter] = useState<Filter>('open');
   const [creating, setCreating] = useState(false);
   const term = useDebounced(search.trim());
   const quotes = useQuotes({
     search: term || undefined,
-    status: filter === 'open' ? 'RASCUNHO,ENVIADO' : filter === 'all' ? undefined : filter,
+    status: filter === 'open' ? 'RASCUNHO,ENVIADO' : filter === 'all' || filter === 'discount' ? undefined : filter,
+    discount_approval: filter === 'discount' ? 'PENDENTE' : undefined,
   });
 
   return (
@@ -124,6 +126,7 @@ export function QuotesScreen() {
         onValueChange={(v) => setFilter(v as Filter)}
         buttons={[
           { value: 'open', label: 'Por decidir' },
+          ...(canApproveDiscounts ? [{ value: 'discount', label: 'Descontos a aprovar' }] : []),
           { value: 'APROVADO', label: 'Aprovados' },
           { value: 'all', label: 'Todos' },
         ]}

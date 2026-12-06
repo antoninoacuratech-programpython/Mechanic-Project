@@ -16,12 +16,14 @@ from django.utils import timezone
 from rest_framework import serializers, status
 
 from apps.accounts.models import Role, User
+from apps.accounts.permissions_registry import has_permission
 from apps.core.audit import audit
 from apps.core.exceptions import DomainError
 from apps.core.models import Oficina
 from apps.core.money import ZERO, line_amounts, money
 from apps.core.services import next_document_number
 from apps.customers.services import ensure_customer_active
+from apps.files import services as file_services
 from apps.inventory import services as inventory
 from apps.inventory.models import MovementType, ReferenceType, StockMovement
 from apps.mechanics.selectors import mechanic_for_user
@@ -29,11 +31,18 @@ from apps.vehicles.models import MileageSource
 from apps.vehicles.services import record_mileage
 
 from .models import (
+    OPEN_PART_REQUEST,
+    DiscountApproval,
     ItemType,
     OrderStatus,
+    PartRequest,
+    PartRequestStatus,
+    QualityCheck,
+    QualityResult,
     Quote,
     QuoteItem,
     QuoteStatus,
+    ReceptionPhoto,
     ServiceCatalogItem,
     ServiceCategory,
     ServiceOrder,
@@ -188,7 +197,8 @@ MANUAL_TRANSITIONS: dict[str, frozenset[str]] = {
         {OrderStatus.AGUARDANDO_PECAS, OrderStatus.CONTROLO_QUALIDADE}
     ),
     OrderStatus.AGUARDANDO_PECAS: frozenset({OrderStatus.EM_EXECUCAO}),
-    OrderStatus.CONTROLO_QUALIDADE: frozenset({OrderStatus.EM_EXECUCAO, OrderStatus.CONCLUIDA}),
+    # Sai do controlo de qualidade só pela inspecção registada (`quality_check`).
+    OrderStatus.CONTROLO_QUALIDADE: frozenset(),
     OrderStatus.CONCLUIDA: frozenset({OrderStatus.ENTREGUE}),
     OrderStatus.ENTREGUE: frozenset(),
     OrderStatus.CANCELADA: frozenset(),
@@ -200,7 +210,7 @@ TRANSITION_PERMISSION = {
     OrderStatus.EM_EXECUCAO: "service_orders.execute",
     OrderStatus.AGUARDANDO_PECAS: "service_orders.execute",
     OrderStatus.CONTROLO_QUALIDADE: "service_orders.execute",
-    OrderStatus.CONCLUIDA: "service_orders.execute",
+    OrderStatus.CONCLUIDA: "service_orders.quality",
     OrderStatus.ENTREGUE: "service_orders.deliver",
     OrderStatus.CANCELADA: "service_orders.cancel",
 }
@@ -265,6 +275,13 @@ def create_order(
         responsible=responsible,
         customer_notes=(data.get("customer_notes") or "").strip(),
         internal_notes=(data.get("internal_notes") or "").strip(),
+        customer_complaint=(
+            (data.get("customer_complaint") or "").strip()
+            or (diagnostic.customer_complaint if diagnostic is not None else "")
+        ),
+        fuel_level=data.get("fuel_level") or "",
+        condition_notes=(data.get("condition_notes") or "").strip(),
+        belongings=(data.get("belongings") or "").strip(),
         created_by=actor,
         **values,
     )
@@ -302,6 +319,16 @@ def create_order(
 
 
 _ORDER_EDITABLE = ("priority", "promised_at", "responsible", "customer_notes", "internal_notes")
+# Dados da recepção: só se alteram enquanto a recepção não estiver validada.
+RECEPTION_FIELDS = ("customer_complaint", "fuel_level", "condition_notes", "belongings")
+MAX_RECEPTION_PHOTOS = 20
+
+
+def _ensure_reception_open(order: ServiceOrder) -> None:
+    if order.reception_validated_at is not None:
+        raise DomainError(
+            "A recepção já foi validada e não pode ser alterada.", code="RECEPTION_VALIDATED"
+        )
 
 
 def update_order(*, order: ServiceOrder, request=None, **data) -> ServiceOrder:
@@ -313,8 +340,13 @@ def update_order(*, order: ServiceOrder, request=None, **data) -> ServiceOrder:
         and not new_responsible.is_active
     ):
         raise _field_error("responsible", "O responsável tem de estar activo.")
+    reception_changes = [
+        key for key in RECEPTION_FIELDS if key in data and getattr(order, key) != data[key].strip()
+    ]
+    if reception_changes:
+        _ensure_reception_open(order)
     changed = []
-    for key in _ORDER_EDITABLE:
+    for key in (*_ORDER_EDITABLE, *RECEPTION_FIELDS):
         if key in data:
             value = data[key].strip() if isinstance(data[key], str) else data[key]
             if getattr(order, key) != value:
@@ -340,9 +372,11 @@ def transition_order(
     mileage_out: int | None = None,
     actor=None,
     request=None,
+    _allowed: frozenset | None = None,
 ) -> ServiceOrder:
     order = ServiceOrder.objects.select_for_update(of=("self",)).get(pk=order.pk)
-    if to not in MANUAL_TRANSITIONS[order.status]:
+    allowed = _allowed if _allowed is not None else MANUAL_TRANSITIONS[order.status]
+    if to not in allowed:
         raise DomainError(
             f"Não é possível passar de {order.get_status_display()} a {OrderStatus(to).label}.",
             code="INVALID_TRANSITION",
@@ -356,6 +390,15 @@ def transition_order(
         raise DomainError(
             "Há peças aplicadas nesta OS: devolva-as ao stock antes de cancelar.",
             code="ORDER_HAS_ISSUED_PARTS",
+        )
+    if to == OrderStatus.CANCELADA:
+        # Pedidos de peças em aberto deixam de fazer sentido (e libertam as reservas).
+        order.part_requests.filter(status__in=OPEN_PART_REQUEST).update(
+            status=PartRequestStatus.CANCELADO,
+            status_note="OS cancelada.",
+            closed_by=actor,
+            closed_at=timezone.now(),
+            updated_at=timezone.now(),
         )
     if to == OrderStatus.EM_EXECUCAO:
         if not tasks.exists():
@@ -383,6 +426,9 @@ def transition_order(
         order.mileage_out = mileage_out
         order.completed_at = timezone.now()
     if to == OrderStatus.ENTREGUE:
+        from apps.billing.services import ensure_deliverable
+
+        ensure_deliverable(order)
         order.delivered_at = timezone.now()
     if to == OrderStatus.CANCELADA:
         order.cancel_reason = reason
@@ -397,6 +443,9 @@ def reopen_order(*, order: ServiceOrder, reason: str, actor=None, request=None) 
         raise DomainError("Só se reabrem OS concluídas ou entregues.", code="INVALID_TRANSITION")
     if not reason.strip():
         raise _field_error("reason", "Indique o motivo da reabertura.")
+    from apps.billing.services import ensure_reopenable
+
+    ensure_reopenable(order)
     order.completed_at = None
     order.delivered_at = None
     _set_status(order, OrderStatus.EM_EXECUCAO, actor=actor, reason=reason.strip(), request=request)
@@ -469,8 +518,10 @@ def issue_parts(*, order: ServiceOrder, lines: list[dict], actor=None, request=N
     # Peças bloqueadas numa só consulta, por pk (duas OS com as mesmas peças não
     # entram em deadlock); a configuração da oficina lê-se no máximo uma vez.
     parts = inventory.lock_parts(item.part_id for item, _ in pairs)
+    reserved = reserved_for_others(parts.keys(), [item.id for item, _ in pairs])
     batch = inventory.MovementBatch()
     for item, quantity in pairs:
+        _ensure_not_reserved(parts[item.part_id], quantity, reserved.get(item.part_id, ZERO))
         remaining = item.quantity - item.issued_quantity
         if quantity > remaining:
             raise DomainError(
@@ -675,6 +726,7 @@ def send_quote(*, quote: Quote, actor=None, request=None) -> Quote:
         raise DomainError("Só se enviam orçamentos em rascunho.", code="INVALID_TRANSITION")
     if not quote.items.exists():
         raise DomainError("O orçamento não tem linhas.", code="QUOTE_EMPTY")
+    _ensure_discount_allowed(quote, actor)
     if quote.valid_until < timezone.localdate():
         raise _field_error("valid_until", "A validade já passou.")
     quote.status = QuoteStatus.ENVIADO
@@ -713,6 +765,8 @@ def decide_quote(
     _expire_if_overdue(quote)
     if not approve and not reason.strip():
         raise _field_error("reason", "Indique o motivo da rejeição.")
+    if not decided_by_name.strip():
+        raise _field_error("decided_by_name", "Indique quem decidiu (cliente ou representante).")
     with transaction.atomic():
         return _record_decision(
             quote=quote,
@@ -948,3 +1002,525 @@ def order_worked_hours(order: ServiceOrder) -> Decimal:
     now = timezone.now()
     seconds = sum(_worked_seconds(task, now) for task in order.tasks.all())
     return money(Decimal(seconds) / Decimal(3600))
+
+
+# --- Recepção do veículo ---------------------------------------------------------------
+
+
+@transaction.atomic
+def validate_reception(*, order: ServiceOrder, actor=None, request=None) -> ServiceOrder:
+    """Fecha a recepção: a partir daqui os dados e fotografias de entrada não mudam."""
+    order = ServiceOrder.objects.select_for_update().get(pk=order.pk)
+    _ensure_reception_open(order)
+    if order.status == OrderStatus.CANCELADA:
+        raise DomainError("A OS está cancelada.", code="ORDER_CLOSED")
+    if not order.customer_complaint.strip():
+        raise _field_error("customer_complaint", "Descreva a reclamação do cliente.")
+    order.reception_validated_at = timezone.now()
+    order.reception_validated_by = actor
+    order.save(update_fields=["reception_validated_at", "reception_validated_by", "updated_at"])
+    audit("service_order.reception_validated", request=request, entity=order)
+    return order
+
+
+@transaction.atomic
+def add_reception_photo(
+    *, order: ServiceOrder, upload, caption: str = "", actor=None, request=None
+) -> ReceptionPhoto:
+    order = ServiceOrder.objects.select_for_update().get(pk=order.pk)
+    _ensure_reception_open(order)
+    if order.reception_photos.count() >= MAX_RECEPTION_PHOTOS:
+        raise DomainError(
+            f"Máximo de {MAX_RECEPTION_PHOTOS} fotografias por recepção.",
+            code="PHOTO_LIMIT_REACHED",
+        )
+    stored = file_services.store_file(module="reception", upload=upload, actor=actor)
+    photo = ReceptionPhoto.objects.create(service_order=order, file=stored, caption=caption.strip())
+    audit("service_order.reception_photo_added", request=request, entity=photo)
+    return photo
+
+
+@transaction.atomic
+def remove_reception_photo(*, photo: ReceptionPhoto, request=None) -> None:
+    _ensure_reception_open(photo.service_order)
+    audit("service_order.reception_photo_removed", request=request, entity=photo)
+    stored = photo.file
+    photo.delete()
+    file_services.delete_file(stored)
+
+
+# --- Descontos com limite de autorização -----------------------------------------------
+
+PROOF_TYPES = frozenset({"image/jpeg", "image/png", "image/webp", "application/pdf"})
+
+
+def quote_discount_percent(quote: Quote) -> Decimal:
+    """Desconto em % do valor bruto (antes de descontos e sem imposto)."""
+    gross = quote.subtotal + quote.discount_total
+    if gross <= 0 or quote.discount_total <= 0:
+        return Decimal("0.00")
+    return (quote.discount_total * 100 / gross).quantize(Decimal("0.01"))
+
+
+def discount_limit_for(user) -> Decimal | None:
+    """Limite do utilizador; `None` para quem aprova descontos (sem limite)."""
+    if user is None or has_permission(user.role, "quotes.approve_discount"):
+        return None
+    return user.discount_limit
+
+
+def _ensure_discount_allowed(quote: Quote, actor) -> None:
+    percent = quote_discount_percent(quote)
+    limit = discount_limit_for(actor)
+    if percent == 0 or limit is None or percent <= limit:
+        return
+    approved = quote.discount_approved_percent
+    if (
+        quote.discount_approval == DiscountApproval.APROVADO
+        and approved is not None
+        and percent <= approved
+    ):
+        return
+    raise DomainError(
+        f"O desconto de {percent} % excede o seu limite de {limit} %: peça aprovação ao gerente.",
+        code="DISCOUNT_APPROVAL_REQUIRED",
+        details={"percent": str(percent), "limit": str(limit)},
+    )
+
+
+@transaction.atomic
+def request_discount_approval(*, quote: Quote, note: str = "", actor=None, request=None) -> Quote:
+    quote = Quote.objects.select_for_update().get(pk=quote.pk)
+    _ensure_editable_quote(quote)
+    if quote_discount_percent(quote) == 0:
+        raise DomainError("O orçamento não tem desconto.", code="NO_DISCOUNT")
+    if quote.discount_approval == DiscountApproval.PENDENTE:
+        raise DomainError(
+            "Já há um pedido de aprovação pendente.", code="DISCOUNT_ALREADY_REQUESTED"
+        )
+    quote.discount_approval = DiscountApproval.PENDENTE
+    quote.discount_requested_by = actor
+    quote.discount_requested_at = timezone.now()
+    quote.discount_request_note = note.strip()
+    quote.discount_decided_by = None
+    quote.discount_decided_at = None
+    quote.discount_decision_note = ""
+    quote.discount_approved_percent = None
+    quote.save()
+    audit(
+        "quote.discount_requested",
+        request=request,
+        entity=quote,
+        changes={"percent": str(quote_discount_percent(quote))},
+    )
+    return quote
+
+
+@transaction.atomic
+def decide_discount(
+    *, quote: Quote, approve: bool, note: str = "", actor=None, request=None
+) -> Quote:
+    """O gerente aprova ou recusa o desconto; quem pediu não decide (segregação)."""
+    quote = Quote.objects.select_for_update().get(pk=quote.pk)
+    if quote.discount_approval != DiscountApproval.PENDENTE:
+        raise DomainError("Não há pedido de aprovação pendente.", code="NO_DISCOUNT_REQUEST")
+    if actor is not None and quote.discount_requested_by_id == actor.pk:
+        raise DomainError(
+            "Quem pede a aprovação não a pode decidir.",
+            code="SELF_APPROVAL_NOT_ALLOWED",
+            status_code=status.HTTP_403_FORBIDDEN,
+        )
+    if not approve and not note.strip():
+        raise _field_error("note", "Indique o motivo da recusa.")
+    percent = quote_discount_percent(quote)
+    quote.discount_approval = DiscountApproval.APROVADO if approve else DiscountApproval.REJEITADO
+    quote.discount_decided_by = actor
+    quote.discount_decided_at = timezone.now()
+    quote.discount_decision_note = note.strip()
+    quote.discount_approved_percent = percent if approve else None
+    quote.save()
+    audit(
+        "quote.discount_approved" if approve else "quote.discount_rejected",
+        request=request,
+        entity=quote,
+        changes={"percent": str(percent), "note": note.strip()},
+    )
+    return quote
+
+
+@transaction.atomic
+def attach_decision_proof(*, quote: Quote, upload, actor=None, request=None) -> Quote:
+    """Guarda o comprovativo da decisão do cliente; uma vez guardado, não muda."""
+    quote = Quote.objects.select_for_update().get(pk=quote.pk)
+    if quote.status not in (QuoteStatus.APROVADO, QuoteStatus.REJEITADO):
+        raise DomainError(
+            "O comprovativo junta-se depois de registar a decisão.", code="QUOTE_NOT_DECIDED"
+        )
+    if quote.decision_proof_id:
+        raise DomainError("O comprovativo já foi guardado.", code="PROOF_ALREADY_STORED")
+    quote.decision_proof = file_services.store_file(
+        module="quote_proofs", upload=upload, actor=actor, allowed=PROOF_TYPES
+    )
+    quote.save(update_fields=["decision_proof", "updated_at"])
+    audit("quote.proof_attached", request=request, entity=quote)
+    return quote
+
+
+# --- Início excepcional ----------------------------------------------------------------
+
+EXCEPTIONAL_START_FROM = (
+    OrderStatus.ABERTA,
+    OrderStatus.EM_DIAGNOSTICO,
+    OrderStatus.AGUARDANDO_APROVACAO,
+)
+
+
+@transaction.atomic
+def exceptional_start(*, order: ServiceOrder, reason: str, actor=None, request=None):
+    """Autoriza os trabalhos sem orçamento aprovado, com motivo documentado.
+
+    A OS passa a Aprovada: o Chefe distribui as tarefas e inicia a execução
+    pelo fluxo normal.
+    """
+    order = ServiceOrder.objects.select_for_update(of=("self",)).get(pk=order.pk)
+    if order.status not in EXCEPTIONAL_START_FROM:
+        raise DomainError(
+            "Só se autoriza o início excepcional antes da aprovação do orçamento.",
+            code="INVALID_TRANSITION",
+        )
+    reason = reason.strip()
+    if not reason:
+        raise _field_error("reason", "Indique o motivo da autorização excepcional.")
+    order.exceptional_start_reason = reason
+    order.exceptional_start_by = actor
+    order.exceptional_start_at = timezone.now()
+    _set_status(
+        order,
+        OrderStatus.APROVADA,
+        actor=actor,
+        reason=f"Início excepcional autorizado: {reason}",
+        request=request,
+    )
+    audit(
+        "service_order.exceptional_start",
+        request=request,
+        entity=order,
+        changes={"reason": reason},
+    )
+    return order
+
+
+# --- Pedidos e reservas de peças ---------------------------------------------------------
+
+
+def reserved_for_others(part_ids, item_ids=()) -> dict:
+    """Quantidade reservada por peça, sem contar as reservas das linhas `item_ids`."""
+    from django.db.models import Sum
+
+    rows = (
+        PartRequest.objects.filter(status=PartRequestStatus.RESERVADO, item__part_id__in=part_ids)
+        .exclude(item_id__in=item_ids)
+        .values("item__part_id")
+        .annotate(total=Sum("quantity"))
+    )
+    return {row["item__part_id"]: row["total"] for row in rows}
+
+
+def _ensure_not_reserved(part, quantity: Decimal, reserved: Decimal) -> None:
+    """Uma saída não pode consumir stock reservado para outra OS."""
+    if reserved <= 0:
+        return
+    free = part.quantity - reserved
+    if quantity > free:
+        raise DomainError(
+            f"Stock de {part.name} reservado para outros pedidos: livre {_qty(max(free, ZERO))}.",
+            code="STOCK_RESERVED",
+            details={"available": str(max(free, ZERO)), "reserved": str(reserved)},
+        )
+
+
+def _open_requested(item: ServiceOrderItem, exclude=None) -> Decimal:
+    from django.db.models import Sum
+
+    queryset = item.part_requests.filter(status__in=OPEN_PART_REQUEST)
+    if exclude is not None:
+        queryset = queryset.exclude(pk=exclude.pk)
+    return queryset.aggregate(total=Sum("quantity"))["total"] or ZERO
+
+
+def _locked_request(request_obj: PartRequest) -> PartRequest:
+    return (
+        PartRequest.objects.select_for_update(of=("self",))
+        .select_related("item", "service_order")
+        .get(pk=request_obj.pk)
+    )
+
+
+def _ensure_request_status(part_request: PartRequest, *allowed: str) -> None:
+    if part_request.status not in allowed:
+        raise DomainError(
+            f"O pedido está «{part_request.get_status_display()}».",
+            code="INVALID_TRANSITION",
+        )
+
+
+@transaction.atomic
+def create_part_request(
+    *,
+    order: ServiceOrder,
+    item: ServiceOrderItem,
+    quantity: Decimal,
+    task: ServiceOrderTask | None = None,
+    note: str = "",
+    actor=None,
+    request=None,
+) -> PartRequest:
+    """O Mecânico pede peças de uma linha aprovada; o Chefe (ou a Direcção) que pede
+    não precisa de validar o próprio pedido."""
+    order = ServiceOrder.objects.select_for_update(of=("self",)).get(pk=order.pk)
+    if order.status not in PARTS_STATUSES:
+        raise DomainError(
+            "Só se pedem peças em OS aprovadas ou em execução.", code="ORDER_NOT_IN_PROGRESS"
+        )
+    item = ServiceOrderItem.objects.select_for_update().get(pk=item.pk)
+    if item.service_order_id != order.pk:
+        raise _field_error("item", "Linha não encontrada nesta OS.")
+    if item.part_id is None:
+        raise _field_error("item", f"«{item.description}» não está ligada a uma peça do stock.")
+    if task is not None and task.service_order_id != order.pk:
+        raise _field_error("task", "Tarefa não encontrada nesta OS.")
+    if quantity <= 0:
+        raise _field_error("quantity", "A quantidade tem de ser positiva.")
+    remaining = item.quantity - item.issued_quantity - _open_requested(item)
+    if quantity > remaining:
+        raise DomainError(
+            f"«{item.description}»: só se podem pedir {_qty(max(remaining, ZERO))} "
+            f"de {_qty(item.quantity)} aprovadas (trabalho adicional exige novo orçamento).",
+            code="PART_QUANTITY_EXCEEDED",
+            details={"item": str(item.id), "remaining": str(max(remaining, ZERO))},
+        )
+    auto_validated = actor is not None and has_permission(actor.role, "part_requests.validate")
+    now = timezone.now()
+    part_request = PartRequest.objects.create(
+        service_order=order,
+        item=item,
+        task=task,
+        quantity=quantity,
+        note=note.strip(),
+        requested_by=actor,
+        status=PartRequestStatus.VALIDADO if auto_validated else PartRequestStatus.PENDENTE,
+        validated_by=actor if auto_validated else None,
+        validated_at=now if auto_validated else None,
+    )
+    audit(
+        "part_request.created",
+        request=request,
+        entity=part_request,
+        changes={"item": str(item.id), "quantity": str(quantity)},
+    )
+    return part_request
+
+
+@transaction.atomic
+def validate_part_request(
+    *, part_request: PartRequest, approve: bool, note: str = "", actor=None, request=None
+) -> PartRequest:
+    part_request = _locked_request(part_request)
+    _ensure_request_status(part_request, PartRequestStatus.PENDENTE)
+    if not approve and not note.strip():
+        raise _field_error("note", "Indique o motivo da rejeição.")
+    now = timezone.now()
+    if approve:
+        part_request.status = PartRequestStatus.VALIDADO
+        part_request.validated_by = actor
+        part_request.validated_at = now
+    else:
+        part_request.status = PartRequestStatus.REJEITADO
+        part_request.status_note = note.strip()
+        part_request.closed_by = actor
+        part_request.closed_at = now
+    part_request.save()
+    audit(
+        "part_request.validated" if approve else "part_request.rejected",
+        request=request,
+        entity=part_request,
+        changes={"note": note.strip()},
+    )
+    return part_request
+
+
+@transaction.atomic
+def reserve_part_request(*, part_request: PartRequest, actor=None, request=None) -> PartRequest:
+    """Reserva o stock livre; sem stock suficiente, o pedido fica a aguardar compra."""
+    part_request = _locked_request(part_request)
+    _ensure_request_status(part_request, PartRequestStatus.VALIDADO, PartRequestStatus.SEM_STOCK)
+    part = inventory.lock_parts([part_request.item.part_id])[part_request.item.part_id]
+    reserved = reserved_for_others([part.pk]).get(part.pk, ZERO)
+    free = part.quantity - reserved
+    now = timezone.now()
+    if part_request.quantity <= free:
+        part_request.status = PartRequestStatus.RESERVADO
+        part_request.status_note = ""
+        part_request.reserved_by = actor
+        part_request.reserved_at = now
+        event = "part_request.reserved"
+    else:
+        part_request.status = PartRequestStatus.SEM_STOCK
+        part_request.status_note = (
+            f"Stock livre {_qty(max(free, ZERO))}, pedido {_qty(part_request.quantity)}."
+        )
+        event = "part_request.out_of_stock"
+    part_request.save()
+    audit(event, request=request, entity=part_request, changes={"free": str(free)})
+    return part_request
+
+
+@transaction.atomic
+def deliver_part_request(*, part_request: PartRequest, actor=None, request=None) -> PartRequest:
+    """Entrega ao mecânico: saída de stock da linha da OS."""
+    part_request = _locked_request(part_request)
+    _ensure_request_status(part_request, PartRequestStatus.VALIDADO, PartRequestStatus.RESERVADO)
+    # A reserva deste pedido deixa de contar antes da saída (é a mesma linha).
+    issue_parts(
+        order=part_request.service_order,
+        lines=[{"item": part_request.item_id, "quantity": part_request.quantity}],
+        actor=actor,
+        request=request,
+    )
+    part_request.status = PartRequestStatus.ENTREGUE
+    part_request.delivered_by = actor
+    part_request.delivered_at = timezone.now()
+    part_request.save()
+    audit("part_request.delivered", request=request, entity=part_request)
+    return part_request
+
+
+@transaction.atomic
+def cancel_part_request(
+    *, part_request: PartRequest, reason: str = "", actor=None, request=None
+) -> PartRequest:
+    """Cancela um pedido em aberto (liberta a reserva). Quem pediu ou quem valida."""
+    part_request = _locked_request(part_request)
+    _ensure_request_status(part_request, *OPEN_PART_REQUEST)
+    if (
+        actor is not None
+        and part_request.requested_by_id != actor.pk
+        and not has_permission(actor.role, "part_requests.validate")
+        and not has_permission(actor.role, "inventory.issue")
+    ):
+        raise DomainError(
+            "Só quem pediu, o Chefe ou o Armazém cancelam o pedido.",
+            code="PERMISSION_DENIED",
+            status_code=status.HTTP_403_FORBIDDEN,
+        )
+    part_request.status = PartRequestStatus.CANCELADO
+    part_request.status_note = reason.strip()
+    part_request.closed_by = actor
+    part_request.closed_at = timezone.now()
+    part_request.save()
+    audit("part_request.cancelled", request=request, entity=part_request)
+    return part_request
+
+
+# --- Controlo de qualidade -------------------------------------------------------------
+
+QUALITY_CHECKLIST = (
+    "Trabalhos aprovados executados",
+    "Peças substituídas guardadas para o cliente",
+    "Sem fugas (óleo, água, combustível)",
+    "Aperto de rodas e parafusos verificado",
+    "Luzes e avisos do painel sem anomalias",
+    "Níveis de fluidos correctos",
+    "Teste de estrada / funcionamento",
+    "Veículo limpo e sem danos novos",
+)
+
+QUALITY_EXITS = frozenset({OrderStatus.CONCLUIDA, OrderStatus.EM_EXECUCAO})
+
+
+def _normalized_checklist(items: list[dict]) -> list[dict]:
+    """Cada ponto da checklist respondido uma vez, pela ordem da checklist."""
+    answers = {}
+    for item in items:
+        label = item["label"].strip()
+        if label not in QUALITY_CHECKLIST:
+            raise _field_error("items", f"Ponto desconhecido na checklist: «{label}».")
+        if label in answers:
+            raise _field_error("items", f"Ponto repetido: «{label}».")
+        answers[label] = {"label": label, "ok": item["ok"], "note": item.get("note", "").strip()}
+    missing = [label for label in QUALITY_CHECKLIST if label not in answers]
+    if missing:
+        raise _field_error("items", f"Responda a todos os pontos (falta «{missing[0]}»).")
+    return [answers[label] for label in QUALITY_CHECKLIST]
+
+
+@transaction.atomic
+def quality_check(
+    *,
+    order: ServiceOrder,
+    approve: bool,
+    items: list[dict],
+    notes: str = "",
+    road_test: bool = False,
+    mileage_out: int | None = None,
+    actor=None,
+    request=None,
+) -> ServiceOrder:
+    """Inspecção do controlo de qualidade.
+
+    Aprovada: a OS fica concluída (km de saída). Reprovada: volta à execução com o
+    motivo. Quem trabalhou na OS não inspecciona o próprio trabalho.
+    """
+    order = ServiceOrder.objects.select_for_update(of=("self",)).get(pk=order.pk)
+    if order.status != OrderStatus.CONTROLO_QUALIDADE:
+        raise DomainError("A OS não está em controlo de qualidade.", code="INVALID_TRANSITION")
+    mechanic = mechanic_for_user(actor) if actor is not None else None
+    if mechanic is not None and order.tasks.filter(mechanic=mechanic).exists():
+        raise DomainError(
+            "Quem executou trabalho nesta OS não faz o controlo de qualidade.",
+            code="SELF_INSPECTION_NOT_ALLOWED",
+            status_code=status.HTTP_403_FORBIDDEN,
+        )
+    checklist = _normalized_checklist(items)
+    failed = [item["label"] for item in checklist if not item["ok"]]
+    notes = notes.strip()
+    if approve and failed:
+        raise _field_error("items", f"Há pontos não conformes («{failed[0]}»): reprove a OS.")
+    if not approve and not (failed or notes):
+        raise _field_error("notes", "Indique o que falhou.")
+
+    QualityCheck.objects.create(
+        service_order=order,
+        result=QualityResult.APROVADO if approve else QualityResult.REPROVADO,
+        items=checklist,
+        road_test=road_test,
+        notes=notes,
+        inspector=actor,
+    )
+    if approve:
+        order = transition_order(
+            order=order,
+            to=OrderStatus.CONCLUIDA,
+            reason="Controlo de qualidade aprovado." + (f" {notes}" if notes else ""),
+            mileage_out=mileage_out,
+            actor=actor,
+            request=request,
+            _allowed=QUALITY_EXITS,
+        )
+    else:
+        reason = "; ".join([*failed, notes] if notes else failed)
+        order = transition_order(
+            order=order,
+            to=OrderStatus.EM_EXECUCAO,
+            reason=f"Controlo de qualidade reprovado: {reason}",
+            actor=actor,
+            request=request,
+            _allowed=QUALITY_EXITS,
+        )
+    audit(
+        "service_order.quality_checked",
+        request=request,
+        entity=order,
+        changes={"approved": approve, "failed": failed},
+    )
+    return order

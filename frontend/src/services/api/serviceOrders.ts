@@ -7,9 +7,13 @@ import type {
   OrderTask,
   Paginated,
   Priority,
+  PartRequest,
+  QualityCheckInput,
   Quote,
   QuoteCreateInput,
   QuoteDetail,
+  ReceptionInput,
+  ReceptionPhoto,
   ServiceCategory,
   ServiceOrder,
   ServiceOrderDetail,
@@ -65,6 +69,7 @@ export interface QuoteListParams {
   status?: string;
   service_order?: string;
   diagnostic?: string;
+  discount_approval?: string;
 }
 
 export function listQuotes(params: QuoteListParams = {}, signal?: AbortSignal) {
@@ -90,12 +95,35 @@ export function sendQuote(id: string) {
 export interface DecisionInput {
   approve: boolean;
   channel: DecisionChannel;
-  decided_by_name?: string;
+  decided_by_name: string;
   reason?: string;
 }
 
 export function decideQuote(id: string, input: DecisionInput) {
   return apiRequest<QuoteDetail>(endpoints.quotes.decide(id), { method: 'POST', body: input });
+}
+
+export function requestDiscountApproval(id: string, note = '') {
+  return apiRequest<QuoteDetail>(endpoints.quotes.requestDiscount(id), { method: 'POST', body: { note } });
+}
+
+export function decideDiscount(id: string, input: { approve: boolean; note?: string }) {
+  return apiRequest<QuoteDetail>(endpoints.quotes.decideDiscount(id), { method: 'POST', body: input });
+}
+
+/** Comprovativo da decisão do cliente (fotografia ou PDF). */
+export function uploadDecisionProof(id: string, file: Blob, name: string) {
+  const form = new FormData();
+  form.append('file', file, name);
+  return apiRequest<QuoteDetail>(endpoints.quotes.decisionProof(id), {
+    method: 'POST',
+    body: form,
+    timeoutMs: 120_000,
+  });
+}
+
+export function getDecisionProof(id: string, signal?: AbortSignal) {
+  return apiRequest<Blob>(endpoints.quotes.decisionProof(id), { responseType: 'blob', signal });
 }
 
 export function createOrderFromQuote(id: string, input: { mileage_in?: number; priority?: Priority }) {
@@ -108,6 +136,8 @@ export interface OrderListParams {
   search?: string;
   status?: string;
   vehicle?: string;
+  /** 'false': OS sem documento de cobrança em vigor. */
+  invoiced?: 'true' | 'false';
 }
 
 export function listOrders(params: OrderListParams = {}, signal?: AbortSignal) {
@@ -124,7 +154,7 @@ export function createOrder(input: OrderCreateInput) {
 
 export function updateOrder(
   id: string,
-  input: { priority?: Priority; promised_at?: string | null; responsible?: string | null; customer_notes?: string; internal_notes?: string },
+  input: { priority?: Priority; promised_at?: string | null; responsible?: string | null; customer_notes?: string; internal_notes?: string } & ReceptionInput,
 ) {
   return apiRequest<ServiceOrderDetail>(endpoints.orders.detail(id), { method: 'PATCH', body: input });
 }
@@ -145,6 +175,71 @@ export function moveOrderParts(id: string, action: 'issue-parts' | 'return-parts
 
 export function reopenOrder(id: string, reason: string) {
   return apiRequest<ServiceOrderDetail>(endpoints.orders.reopen(id), { method: 'POST', body: { reason } });
+}
+
+export function getQualityChecklist(signal?: AbortSignal) {
+  return apiRequest<string[]>(endpoints.orders.qualityChecklist, { signal });
+}
+
+export function submitQualityCheck(id: string, input: QualityCheckInput) {
+  return apiRequest<ServiceOrderDetail>(endpoints.orders.qualityCheck(id), { method: 'POST', body: input });
+}
+
+export function exceptionalStart(id: string, reason: string) {
+  return apiRequest<ServiceOrderDetail>(endpoints.orders.exceptionalStart(id), { method: 'POST', body: { reason } });
+}
+
+// --- Recepção do veículo ---------------------------------------------------------
+
+export function validateReception(id: string) {
+  return apiRequest<ServiceOrderDetail>(endpoints.orders.validateReception(id), { method: 'POST' });
+}
+
+/** Web: `file` é um File do <input type="file">. */
+export function uploadReceptionPhoto(orderId: string, file: Blob, name: string, caption = '') {
+  const form = new FormData();
+  form.append('file', file, name);
+  form.append('caption', caption);
+  return apiRequest<ReceptionPhoto>(endpoints.orders.receptionPhotos(orderId), {
+    method: 'POST',
+    body: form,
+    timeoutMs: 120_000,
+  });
+}
+
+export function removeReceptionPhoto(id: string) {
+  return apiRequest<void>(endpoints.orders.receptionPhoto(id), { method: 'DELETE' });
+}
+
+export function getReceptionPhotoContent(id: string, signal?: AbortSignal) {
+  return apiRequest<Blob>(endpoints.orders.receptionPhotoContent(id), { responseType: 'blob', signal });
+}
+
+// --- Pedidos de peças -------------------------------------------------------------
+
+export function listPartRequests(params: { status?: string; service_order?: string } = {}, signal?: AbortSignal) {
+  return apiRequest<Paginated<PartRequest>>(endpoints.partRequests.list, { query: { page_size: 100, ...params }, signal });
+}
+
+export interface PartRequestInput {
+  service_order: string;
+  item: string;
+  task?: string | null;
+  quantity: string;
+  note?: string;
+}
+
+export function createPartRequest(input: PartRequestInput) {
+  return apiRequest<PartRequest>(endpoints.partRequests.list, { method: 'POST', body: input });
+}
+
+export type PartRequestAction =
+  | { action: 'validate'; body: { approve: boolean; note?: string } }
+  | { action: 'reserve' | 'deliver'; body?: undefined }
+  | { action: 'cancel'; body: { reason?: string } };
+
+export function actOnPartRequest(id: string, { action, body }: PartRequestAction) {
+  return apiRequest<PartRequest>(endpoints.partRequests.action(id, action), { method: 'POST', body: body ?? {} });
 }
 
 // --- Tarefas ---------------------------------------------------------------------

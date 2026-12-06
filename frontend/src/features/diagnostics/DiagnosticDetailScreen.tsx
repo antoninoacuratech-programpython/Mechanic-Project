@@ -23,6 +23,7 @@ import type {
   Severity,
 } from '@/types/api';
 import { formatDate } from '@/utils/format';
+import { pickImageFile } from '@/utils/pickImage';
 
 import { useCreateOrder, useCreateQuote } from '@/features/serviceOrders/queries';
 
@@ -108,16 +109,6 @@ function PhotoTile({ photo, onRemove }: { photo: DiagnosticPhoto; onRemove?: () 
 }
 
 /** Abre o selector de ficheiros do browser (Web). */
-function pickImageFile(): Promise<File | null> {
-  return new Promise((resolve) => {
-    const input = document.createElement('input');
-    input.type = 'file';
-    input.accept = 'image/jpeg,image/png,image/webp';
-    input.onchange = () => resolve(input.files?.[0] ?? null);
-    input.click();
-  });
-}
-
 function DocumentsActions({ diagnostic }: { diagnostic: DiagnosticDetail }) {
   const router = useRouter();
   const canQuote = usePermission('quotes.manage');

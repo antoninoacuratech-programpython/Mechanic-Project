@@ -128,7 +128,10 @@ def approved_order_with_parts(client, parties, n: int):
         },
     ).json()
     client.post(url("quote", quote["id"], "send"))
-    client.post(url("quote", quote["id"], "decide"), {"approve": True, "channel": "PRESENCIAL"})
+    client.post(
+        url("quote", quote["id"], "decide"),
+        {"approve": True, "channel": "PRESENCIAL", "decided_by_name": "Cliente"},
+    )
     items = list(ServiceOrderItem.objects.filter(service_order_id=order["id"]))
     assert len(items) == n
     return order["id"], items, parts
@@ -247,10 +250,7 @@ def test_order_worked_hours_include_running_clock(as_role, parties):
 
 def test_mechanic_still_gets_404_on_write_actions_outside_scope(as_role, parties):
     admin, mechanic = as_role(Role.ADMIN), as_role(Role.MECHANIC)
-    order_id, items, _ = approved_order_with_parts(admin, parties, 1)
-    for action, body in (
-        ("issue-parts", {"lines": [{"item": str(items[0].pk), "quantity": "1"}]}),
-        ("transition", {"to": "EM_EXECUCAO"}),
-    ):
-        assert mechanic.post(url("order", order_id, action), body).status_code == 404
+    order_id, _items, _ = approved_order_with_parts(admin, parties, 1)
+    response = mechanic.post(url("order", order_id, "transition"), {"to": "EM_EXECUCAO"})
+    assert response.status_code == 404
     assert mechanic.get(url("order", order_id)).status_code == 404

@@ -104,7 +104,7 @@ def test_search_by_name_phone_plate_and_nif(as_role, term, expected):
     VehicleFactory(customer=ana, plate="LD-12-34-AB")
 
     names = {
-        c["name"] for c in as_role(Role.MECHANIC).get(LIST, {"search": term}).json()["results"]
+        c["name"] for c in as_role(Role.RECEPTIONIST).get(LIST, {"search": term}).json()["results"]
     }
 
     assert names == expected

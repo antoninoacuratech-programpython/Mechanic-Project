@@ -1,5 +1,5 @@
-"""Âmbito por perfil: o Mecânico só actua sobre o seu trabalho, não decide preços
-e não vê custos internos das peças."""
+"""Âmbito por perfil: o Mecânico só actua sobre o seu trabalho, não orça e não vê
+custos internos das peças."""
 
 import pytest
 from django.urls import reverse
@@ -48,31 +48,14 @@ def other_order():
 # --- Orçamentos -------------------------------------------------------------------
 
 
-def test_mechanic_quotes_own_order(as_role, own_order):
-    response = as_role(Role.MECHANIC).post(
+def test_mechanic_has_no_access_to_quotes(as_role, own_order):
+    client = as_role(Role.MECHANIC)
+    created = client.post(
         QUOTES, {"service_order": str(own_order.pk), "items": [FREE_LINE]}, format="json"
     )
-    assert response.status_code == 201, response.json()
-
-
-def test_mechanic_cannot_quote_colleague_order(as_role, other_order):
-    response = as_role(Role.MECHANIC).post(
-        QUOTES, {"service_order": str(other_order.pk), "items": [FREE_LINE]}, format="json"
-    )
-    assert response.status_code == 400
-    assert "service_order" in response.json()["error"]["fields"]
+    assert created.status_code == 403
+    assert client.get(QUOTES).status_code == 403
     assert not Quote.objects.exists()
-
-
-def test_mechanic_cannot_quote_without_order_or_diagnostic(as_role):
-    customer = CustomerFactory()
-    vehicle = VehicleFactory(customer=customer)
-    response = as_role(Role.MECHANIC).post(
-        QUOTES,
-        {"customer": str(customer.pk), "vehicle": str(vehicle.pk), "items": [FREE_LINE]},
-        format="json",
-    )
-    assert response.status_code == 403
 
 
 def test_mechanic_cannot_give_discounts(as_role, own_order):
@@ -119,9 +102,16 @@ def test_mechanic_cannot_diagnose_colleague_appointment(as_role):
 
 @pytest.mark.parametrize(
     ("role", "visible"),
-    [(Role.ADMIN, True), (Role.RECEPTIONIST, False), (Role.MECHANIC, False)],
+    [
+        (Role.ADMIN, True),
+        (Role.MANAGER, True),
+        (Role.WAREHOUSE, True),
+        (Role.RECEPTIONIST, False),
+        (Role.MECHANIC, False),
+        (Role.CASHIER, False),
+    ],
 )
-def test_part_costs_only_for_admin(as_role, role, visible):
+def test_part_costs_only_for_direction_and_warehouse(as_role, role, visible):
     from apps.inventory import services as inventory
 
     part = PartFactory()

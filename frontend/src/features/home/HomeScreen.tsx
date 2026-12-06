@@ -1,24 +1,56 @@
+import { useRouter } from 'expo-router';
+import { StyleSheet, View } from 'react-native';
+
+import { Button } from '@/components/Button';
 import { PageHeader } from '@/components/PageHeader';
 import { Screen } from '@/components/Screen';
+import { SectionCard } from '@/components/SectionCard';
 import { useAuth } from '@/contexts/AuthContext';
+import { menuFor } from '@/navigation/menu';
+import { AppIcon } from '@/theme/icons';
+import { colors, spacing } from '@/theme/tokens';
 import type { PanelKind, Role } from '@/types/api';
 
 import { PanelView } from './PanelView';
 
-const PANEL_FOR_ROLE: Record<Role, PanelKind> = {
+// Perfis sem painel de indicadores próprio mostram atalhos para os seus módulos.
+const PANEL_FOR_ROLE: Partial<Record<Role, PanelKind>> = {
   ADMIN: 'admin',
+  MANAGER: 'admin',
   RECEPTIONIST: 'reception',
+  WORKSHOP_CHIEF: 'mechanic',
   MECHANIC: 'mechanic',
 };
+
+function Shortcuts({ permissions }: { permissions: readonly string[] }) {
+  const router = useRouter();
+  const items = menuFor(permissions).filter((item) => item.group !== 'Painéis' && item.group !== 'Conta');
+  return (
+    <SectionCard title="Os seus módulos" icon="grip">
+      <View style={styles.shortcuts}>
+        {items.map((item) => (
+          <Button key={item.path} mode="outlined" onPress={() => router.navigate(item.href)} icon={() => <AppIcon name={item.icon} size={14} color={colors.navy} />}>
+            {item.label}
+          </Button>
+        ))}
+      </View>
+    </SectionCard>
+  );
+}
 
 /** Painel inicial: os indicadores do perfil de quem entrou. */
 export function HomeScreen() {
   const { session } = useAuth();
   const user = session!.user;
+  const panel = PANEL_FOR_ROLE[session!.role];
   return (
     <Screen>
       <PageHeader title={`Olá, ${user.first_name || user.full_name}`} subtitle={session!.role_label} />
-      <PanelView panel={PANEL_FOR_ROLE[session!.role]} />
+      {panel ? <PanelView panel={panel} /> : <Shortcuts permissions={session!.permissions} />}
     </Screen>
   );
 }
+
+const styles = StyleSheet.create({
+  shortcuts: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm },
+});

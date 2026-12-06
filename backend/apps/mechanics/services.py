@@ -5,7 +5,7 @@ import itertools
 from django.db import IntegrityError, transaction
 from rest_framework import serializers, status
 
-from apps.accounts.models import Role
+from apps.accounts.models import TECHNICAL_ROLES
 from apps.core.audit import audit
 from apps.core.exceptions import DomainError
 from apps.core.phone import InvalidPhone, normalize_phone
@@ -81,9 +81,9 @@ def _ensure_user_linkable(user) -> None:
         raise DomainError(
             "Este utilizador já tem um perfil de mecânico.", code="MECHANIC_USER_LINKED"
         )
-    if not user.is_active or user.role != Role.MECHANIC:
+    if not user.is_active or user.role not in TECHNICAL_ROLES:
         raise serializers.ValidationError(
-            {"user": ["O utilizador tem de ter o perfil Mecânico e estar activo."]}
+            {"user": ["O utilizador tem de ser Mecânico ou Chefe de oficina e estar activo."]}
         )
 
 

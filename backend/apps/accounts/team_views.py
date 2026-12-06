@@ -69,7 +69,7 @@ class TeamMemberViewSet(mixins.ListModelMixin, mixins.RetrieveModelMixin, Scoped
     def create(self, request: Request) -> Response:
         data = TeamMemberCreateSerializer(data=request.data)
         data.is_valid(raise_exception=True)
-        member = services.create_member(**data.validated_data, request=request)
+        member = services.create_member(**data.validated_data, actor=request.user, request=request)
         return Response(TeamMemberSerializer(member).data, status=status.HTTP_201_CREATED)
 
     @extend_schema(

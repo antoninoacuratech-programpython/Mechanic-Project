@@ -156,7 +156,7 @@ def test_admin_creates_member_with_immediate_access(as_role, admin_user, api_cli
     assert entry.changes == {"role": "MECHANIC"}
 
 
-@pytest.mark.parametrize("role", ["ADMIN", "RECEPTIONIST", "MECHANIC"])
+@pytest.mark.parametrize("role", Role.values)
 def test_admin_can_create_every_role(as_role, role):
     response = as_role("ADMIN").post(MEMBERS, new_member(role=role), format="json")
 
@@ -408,9 +408,15 @@ def test_non_admin_cannot_change_member_state(as_role, admin_user, role, name):
 # por isso a regra é verificada directamente nos services (defesa em profundidade).
 
 
-def test_last_admin_cannot_be_deactivated(admin_user, receptionist_user):
+@pytest.fixture
+def former_admin(db):
+    """Actor Administrador já desactivado: não conta como Administrador activo."""
+    return UserFactory(email="antigo@oficina.ao", role=Role.ADMIN, is_active=False)
+
+
+def test_last_admin_cannot_be_deactivated(admin_user, former_admin):
     with pytest.raises(DomainError) as exc:
-        services.set_member_active(actor=receptionist_user, target=admin_user, active=False)
+        services.set_member_active(actor=former_admin, target=admin_user, active=False)
 
     assert exc.value.get_codes() == "LAST_ADMIN"
     assert exc.value.status_code == 409
@@ -418,28 +424,67 @@ def test_last_admin_cannot_be_deactivated(admin_user, receptionist_user):
     assert admin_user.is_active
 
 
-def test_last_admin_cannot_be_demoted(admin_user, receptionist_user):
+def test_last_admin_cannot_be_demoted(admin_user, former_admin):
     with pytest.raises(DomainError) as exc:
-        services.update_member(actor=receptionist_user, target=admin_user, role=Role.MECHANIC)
+        services.update_member(actor=former_admin, target=admin_user, role=Role.MECHANIC)
 
     assert exc.value.get_codes() == "LAST_ADMIN"
     admin_user.refresh_from_db()
     assert admin_user.role == Role.ADMIN
 
 
-def test_inactive_admins_do_not_count(admin_user, receptionist_user):
+def test_inactive_admins_do_not_count(admin_user, former_admin):
     UserFactory(email="admin2@oficina.ao", role=Role.ADMIN, is_active=False)
 
     with pytest.raises(DomainError) as exc:
-        services.set_member_active(actor=receptionist_user, target=admin_user, active=False)
+        services.set_member_active(actor=former_admin, target=admin_user, active=False)
 
     assert exc.value.get_codes() == "LAST_ADMIN"
 
 
-def test_admin_can_be_removed_when_another_active_admin_exists(admin_user, receptionist_user):
-    UserFactory(email="admin2@oficina.ao", role=Role.ADMIN)
+def test_admin_can_be_removed_when_another_active_admin_exists(admin_user):
+    other = UserFactory(email="admin2@oficina.ao", role=Role.ADMIN)
 
-    services.update_member(actor=receptionist_user, target=admin_user, role=Role.MECHANIC)
+    services.update_member(actor=other, target=admin_user, role=Role.MECHANIC)
 
     admin_user.refresh_from_db()
     assert admin_user.role == Role.MECHANIC
+
+
+# --- Gerente ------------------------------------------------------------------------------
+
+
+def test_manager_creates_staff_but_not_admins_or_managers(as_role):
+    manager = as_role(Role.MANAGER)
+
+    staff = manager.post(MEMBERS, new_member(role=Role.WAREHOUSE), format="json")
+    admin = manager.post(MEMBERS, new_member(email="a@oficina.ao", role=Role.ADMIN), format="json")
+    peer = manager.post(MEMBERS, new_member(email="g@oficina.ao", role=Role.MANAGER), format="json")
+
+    assert staff.status_code == 201, staff.json()
+    assert admin.status_code == 403
+    assert admin.json()["error"]["code"] == "ROLE_NOT_ALLOWED"
+    assert peer.status_code == 403
+    assert not User.objects.filter(email__in=["a@oficina.ao", "g@oficina.ao"]).exists()
+
+
+def test_manager_cannot_change_or_deactivate_an_admin(as_role, admin_user):
+    manager = as_role(Role.MANAGER)
+
+    changed = manager.patch(member_url(admin_user), {"first_name": "X"}, format="json")
+    deactivated = manager.post(member_url(admin_user, "deactivate"))
+
+    assert changed.status_code == 403
+    assert deactivated.status_code == 403
+    admin_user.refresh_from_db()
+    assert admin_user.is_active and admin_user.first_name != "X"
+
+
+def test_manager_cannot_promote_staff_to_manager(as_role, receptionist_user):
+    response = as_role(Role.MANAGER).patch(
+        member_url(receptionist_user), {"role": Role.MANAGER}, format="json"
+    )
+
+    assert response.status_code == 403
+    receptionist_user.refresh_from_db()
+    assert receptionist_user.role == Role.RECEPTIONIST

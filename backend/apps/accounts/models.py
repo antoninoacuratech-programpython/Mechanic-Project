@@ -2,6 +2,7 @@
 
 from django.contrib.auth.base_user import AbstractBaseUser, BaseUserManager
 from django.contrib.auth.models import PermissionsMixin
+from django.core.validators import MaxValueValidator, MinValueValidator
 from django.db import models
 from django.db.models.functions import Lower
 
@@ -17,8 +18,16 @@ class Role(models.TextChoices):
     """Perfis da oficina."""
 
     ADMIN = "ADMIN", "Administrador"
+    MANAGER = "MANAGER", "Gerente"
     RECEPTIONIST = "RECEPTIONIST", "Recepcionista"
+    WORKSHOP_CHIEF = "WORKSHOP_CHIEF", "Chefe de oficina"
     MECHANIC = "MECHANIC", "Mecânico"
+    WAREHOUSE = "WAREHOUSE", "Armazém"
+    CASHIER = "CASHIER", "Caixa"
+
+
+# Perfis que executam trabalho técnico e podem ter ficha de mecânico.
+TECHNICAL_ROLES = frozenset({Role.MECHANIC, Role.WORKSHOP_CHIEF})
 
 
 class UserManager(BaseUserManager["User"]):
@@ -54,6 +63,15 @@ class User(UUIDModel, TimeStampedModel, AbstractBaseUser, PermissionsMixin):
     first_name = models.CharField("nome", max_length=150, blank=True)
     last_name = models.CharField("apelido", max_length=150, blank=True)
     phone = models.CharField("telefone", max_length=20, blank=True)
+    # Desconto máximo (% do valor bruto do orçamento) que o utilizador aplica sem
+    # aprovação. Quem aprova descontos não tem limite.
+    discount_limit = models.DecimalField(
+        "limite de desconto (%)",
+        max_digits=5,
+        decimal_places=2,
+        default=0,
+        validators=[MinValueValidator(0), MaxValueValidator(100)],
+    )
     is_active = models.BooleanField("activo", default=True)
     is_staff = models.BooleanField("acesso ao admin Django", default=False)
     role = models.CharField(

@@ -144,6 +144,14 @@ class Priority(models.TextChoices):
     URGENTE = "URGENTE", "Urgente"
 
 
+class FuelLevel(models.TextChoices):
+    RESERVA = "RESERVA", "Reserva"
+    QUARTER = "QUARTER", "1/4"
+    HALF = "HALF", "1/2"
+    THREE_QUARTERS = "THREE_QUARTERS", "3/4"
+    FULL = "FULL", "Cheio"
+
+
 class ServiceOrder(Totals, BaseModel):
     number = models.CharField("número", max_length=40, editable=False)
     customer = models.ForeignKey(
@@ -182,7 +190,31 @@ class ServiceOrder(Totals, BaseModel):
     )
     customer_notes = models.TextField("notas para o cliente", blank=True)
     internal_notes = models.TextField("notas internas", blank=True)
+    # Recepção do veículo: editável até ser validada; depois fica como registo.
+    customer_complaint = models.TextField("reclamação do cliente", blank=True)
+    fuel_level = models.CharField(
+        "nível de combustível", max_length=16, choices=FuelLevel.choices, blank=True
+    )
+    condition_notes = models.TextField("estado do veículo", blank=True)
+    belongings = models.TextField("objectos deixados no veículo", blank=True)
+    reception_validated_at = models.DateTimeField("recepção validada em", null=True, blank=True)
+    reception_validated_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="+",
+        verbose_name="recepção validada por",
+    )
     cancel_reason = models.CharField("motivo do cancelamento", max_length=200, blank=True)
+    # Início dos trabalhos sem orçamento aprovado, autorizado pela Direcção.
+    exceptional_start_reason = models.CharField(
+        "motivo do início excepcional", max_length=255, blank=True
+    )
+    exceptional_start_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True, related_name="+"
+    )
+    exceptional_start_at = models.DateTimeField(null=True, blank=True)
     created_by = models.ForeignKey(
         settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True, related_name="+"
     )
@@ -205,6 +237,23 @@ class ServiceOrder(Totals, BaseModel):
 
     def __str__(self) -> str:
         return self.number
+
+
+class ReceptionPhoto(BaseModel):
+    """Fotografia do estado do veículo à entrada."""
+
+    service_order = models.ForeignKey(
+        ServiceOrder, on_delete=models.CASCADE, related_name="reception_photos"
+    )
+    file = models.OneToOneField(
+        "files.StoredFile", on_delete=models.PROTECT, related_name="reception_photo"
+    )
+    caption = models.CharField("legenda", max_length=200, blank=True)
+
+    class Meta:
+        verbose_name = "fotografia da recepção"
+        verbose_name_plural = "fotografias da recepção"
+        ordering = ["created_at"]
 
 
 class ServiceOrderItem(LineFields):
@@ -300,6 +349,12 @@ class DecisionChannel(models.TextChoices):
     PORTAL = "PORTAL", "Portal do cliente"
 
 
+class DiscountApproval(models.TextChoices):
+    PENDENTE = "PENDENTE", "Pendente"
+    APROVADO = "APROVADO", "Aprovado"
+    REJEITADO = "REJEITADO", "Rejeitado"
+
+
 class Quote(Totals, BaseModel):
     number = models.CharField("número", max_length=40, editable=False)
     revision = models.PositiveSmallIntegerField("revisão", default=1)
@@ -331,6 +386,32 @@ class Quote(Totals, BaseModel):
         settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True, related_name="+"
     )
     rejection_reason = models.CharField("motivo da rejeição", max_length=255, blank=True)
+    # Comprovativo da decisão do cliente (fotografia ou PDF); não se substitui.
+    decision_proof = models.OneToOneField(
+        "files.StoredFile",
+        on_delete=models.PROTECT,
+        null=True,
+        blank=True,
+        related_name="quote_decision",
+    )
+    # Pedido de aprovação de desconto acima do limite de quem envia o orçamento.
+    discount_approval = models.CharField(
+        "aprovação do desconto", max_length=10, choices=DiscountApproval.choices, blank=True
+    )
+    discount_requested_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True, related_name="+"
+    )
+    discount_requested_at = models.DateTimeField(null=True, blank=True)
+    discount_request_note = models.CharField(max_length=255, blank=True)
+    discount_decided_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True, related_name="+"
+    )
+    discount_decided_at = models.DateTimeField(null=True, blank=True)
+    discount_decision_note = models.CharField(max_length=255, blank=True)
+    # Percentagem aprovada: um desconto maior volta a exigir aprovação.
+    discount_approved_percent = models.DecimalField(
+        max_digits=5, decimal_places=2, null=True, blank=True
+    )
     created_by = models.ForeignKey(
         settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True, related_name="+"
     )
@@ -357,3 +438,117 @@ class QuoteItem(LineFields):
     class Meta(LineFields.Meta):
         verbose_name = "linha do orçamento"
         verbose_name_plural = "linhas do orçamento"
+
+
+class PartRequestStatus(models.TextChoices):
+    PENDENTE = "PENDENTE", "Aguarda validação"
+    VALIDADO = "VALIDADO", "Aguarda armazém"
+    RESERVADO = "RESERVADO", "Reservado"
+    SEM_STOCK = "SEM_STOCK", "Sem stock (aguarda compra)"
+    ENTREGUE = "ENTREGUE", "Entregue"
+    REJEITADO = "REJEITADO", "Rejeitado"
+    CANCELADO = "CANCELADO", "Cancelado"
+
+
+# Pedidos que ainda contam para a quantidade aprovada da linha.
+OPEN_PART_REQUEST = (
+    PartRequestStatus.PENDENTE,
+    PartRequestStatus.VALIDADO,
+    PartRequestStatus.RESERVADO,
+    PartRequestStatus.SEM_STOCK,
+)
+
+
+class PartRequest(BaseModel):
+    """Pedido de peças de uma linha aprovada da OS.
+
+    Mecânico pede → Chefe valida → Armazém reserva (ou regista falta de stock) →
+    Armazém entrega (saída de stock da linha).
+    """
+
+    service_order = models.ForeignKey(
+        ServiceOrder, on_delete=models.CASCADE, related_name="part_requests"
+    )
+    item = models.ForeignKey(
+        ServiceOrderItem, on_delete=models.PROTECT, related_name="part_requests"
+    )
+    task = models.ForeignKey(
+        ServiceOrderTask, on_delete=models.SET_NULL, null=True, blank=True, related_name="+"
+    )
+    # Linha do pedido de compra que vai repor a falta de stock.
+    purchase_item = models.ForeignKey(
+        "purchasing.PurchaseOrderItem",
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="part_requests",
+    )
+    quantity = models.DecimalField(
+        "quantidade", max_digits=10, decimal_places=2, validators=[MinValueValidator(0)]
+    )
+    status = models.CharField(
+        "estado",
+        max_length=10,
+        choices=PartRequestStatus.choices,
+        default=PartRequestStatus.PENDENTE,
+    )
+    note = models.CharField("observação", max_length=255, blank=True)
+    # Motivo da rejeição, do cancelamento ou da falta de stock.
+    status_note = models.CharField("nota do estado", max_length=255, blank=True)
+    requested_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True, related_name="+"
+    )
+    validated_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True, related_name="+"
+    )
+    validated_at = models.DateTimeField(null=True, blank=True)
+    reserved_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True, related_name="+"
+    )
+    reserved_at = models.DateTimeField(null=True, blank=True)
+    delivered_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True, related_name="+"
+    )
+    delivered_at = models.DateTimeField(null=True, blank=True)
+    closed_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True, related_name="+"
+    )
+    closed_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        verbose_name = "pedido de peças"
+        verbose_name_plural = "pedidos de peças"
+        ordering = ["-created_at"]
+        indexes = [models.Index(fields=["status", "-created_at"])]
+        constraints = [
+            models.CheckConstraint(condition=Q(quantity__gt=0), name="so_part_request_qty_pos"),
+        ]
+
+    def __str__(self) -> str:
+        return f"{self.item.description} × {self.quantity}"
+
+
+class QualityResult(models.TextChoices):
+    APROVADO = "APROVADO", "Aprovado"
+    REPROVADO = "REPROVADO", "Reprovado"
+
+
+class QualityCheck(BaseModel):
+    """Inspecção de controlo de qualidade. Cada inspecção fica registada (histórico)."""
+
+    service_order = models.ForeignKey(
+        ServiceOrder, on_delete=models.CASCADE, related_name="quality_checks"
+    )
+    result = models.CharField("resultado", max_length=10, choices=QualityResult.choices)
+    # [{"label": str, "ok": bool, "note": str}], pela ordem da checklist.
+    items = models.JSONField("checklist", default=list)
+    road_test = models.BooleanField("teste de estrada feito", default=False)
+    notes = models.TextField("observações", blank=True)
+    inspector = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True, related_name="+"
+    )
+
+    class Meta:
+        verbose_name = "controlo de qualidade"
+        verbose_name_plural = "controlos de qualidade"
+        ordering = ["created_at"]

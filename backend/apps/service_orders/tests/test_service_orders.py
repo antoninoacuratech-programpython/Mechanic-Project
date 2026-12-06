@@ -15,7 +15,6 @@ from apps.customers.tests.factories import CustomerFactory
 from apps.diagnostics.tests.factories import DiagnosticFactory
 from apps.service_orders.models import (
     OrderStatus,
-    Quote,
     QuoteStatus,
     ServiceOrder,
     ServiceOrderTask,
@@ -157,7 +156,9 @@ def test_decision_requires_sent_quote_and_reason_to_reject(as_role, setup):
     quote = client.post(QUOTES, {**parties(setup), "items": LINES}).json()
     decide = url("quote", quote["id"], "decide")
 
-    early = client.post(decide, {"approve": True, "channel": "TELEFONE"})
+    early = client.post(
+        decide, {"approve": True, "channel": "TELEFONE", "decided_by_name": "Cliente"}
+    )
     client.post(url("quote", quote["id"], "send"))
     no_reason = client.post(decide, {"approve": False, "channel": "TELEFONE"})
     approved = client.post(
@@ -182,7 +183,8 @@ def test_expired_quote_cannot_be_approved(as_role, setup):
     )
 
     response = as_role(Role.ADMIN).post(
-        url("quote", quote, "decide"), {"approve": True, "channel": "TELEFONE"}
+        url("quote", quote, "decide"),
+        {"approve": True, "channel": "TELEFONE", "decided_by_name": "Cliente"},
     )
 
     assert response.status_code == 409 and code(response) == "QUOTE_EXPIRED"
@@ -200,7 +202,8 @@ def test_mechanic_cannot_record_customer_decision(as_role, setup):
     )
 
     response = as_role(Role.MECHANIC).post(
-        url("quote", quote, "decide"), {"approve": True, "channel": "TELEFONE"}
+        url("quote", quote, "decide"),
+        {"approve": True, "channel": "TELEFONE", "decided_by_name": "Cliente"},
     )
 
     assert response.status_code == 403
@@ -226,7 +229,10 @@ def test_full_order_lifecycle(as_role, setup):
     assert ServiceOrder.objects.get(pk=order["id"]).status == OrderStatus.AGUARDANDO_APROVACAO
 
     # Aprovação → linhas copiadas (snapshot) e OS aprovada
-    reception.post(url("quote", quote["id"], "decide"), {"approve": True, "channel": "TELEFONE"})
+    reception.post(
+        url("quote", quote["id"], "decide"),
+        {"approve": True, "channel": "TELEFONE", "decided_by_name": "Cliente"},
+    )
     detail = reception.get(url("order", order["id"])).json()
     assert detail["status"] == "APROVADA"
     assert detail["total"] == "35341.14"
@@ -251,13 +257,31 @@ def test_full_order_lifecycle(as_role, setup):
 
     # Controlo de qualidade, conclusão com km de saída, entrega
     admin.post(url("order", order["id"], "transition"), {"to": "CONTROLO_QUALIDADE"})
-    no_km = admin.post(url("order", order["id"], "transition"), {"to": "CONCLUIDA"})
-    assert no_km.status_code == 400
-    done = admin.post(
+    manual = admin.post(
         url("order", order["id"], "transition"), {"to": "CONCLUIDA", "mileage_out": 51_012}
     )
+    assert code(manual) == "INVALID_TRANSITION"  # só pela inspecção registada
+    checklist = admin.get(reverse("service_orders:order-quality-checklist")).json()
+    items = [{"label": label, "ok": True} for label in checklist]
+    check = url("order", order["id"], "quality-check")
+    no_km = admin.post(check, {"approve": True, "items": items}, format="json")
+    assert no_km.status_code == 400
+    done = admin.post(
+        check, {"approve": True, "items": items, "mileage_out": 51_012}, format="json"
+    )
     assert done.json()["status"] == "CONCLUIDA"
-    delivered = reception.post(url("order", order["id"], "transition"), {"to": "ENTREGUE"})
+    deliver = url("order", order["id"], "transition")
+    assert code(reception.post(deliver, {"to": "ENTREGUE"})) == "DELIVERY_NOT_INVOICED"
+    cashier = as_role(Role.CASHIER)
+    invoice = cashier.post(
+        reverse("billing:invoice-list"), {"service_order": order["id"]}, format="json"
+    ).json()
+    cashier.post(
+        reverse("billing:invoice-pay", kwargs={"pk": invoice["id"]}),
+        {"amount": invoice["total"], "method": "NUMERARIO"},
+        format="json",
+    )
+    delivered = reception.post(deliver, {"to": "ENTREGUE"})
     assert delivered.json()["status"] == "ENTREGUE"
     history = [h["to_status"] for h in delivered.json()["history"]]
     assert history == [
@@ -284,7 +308,10 @@ def test_approved_prices_are_frozen(as_role, setup):
         },
     ).json()
     client.post(url("quote", quote["id"], "send"))
-    client.post(url("quote", quote["id"], "decide"), {"approve": True, "channel": "TELEFONE"})
+    client.post(
+        url("quote", quote["id"], "decide"),
+        {"approve": True, "channel": "TELEFONE", "decided_by_name": "Cliente"},
+    )
 
     item.default_price = 99_999
     item.save()
@@ -320,7 +347,12 @@ def test_additional_work_needs_new_approval(as_role, setup):
     )
     client.post(
         url("quote", first["id"], "decide"),
-        {"approve": False, "channel": "TELEFONE", "reason": "Fica para depois"},
+        {
+            "approve": False,
+            "channel": "TELEFONE",
+            "reason": "Fica para depois",
+            "decided_by_name": "Cliente",
+        },
     )
     order.refresh_from_db()
     assert order.status == OrderStatus.APROVADA
@@ -335,7 +367,10 @@ def test_quote_from_diagnostic_then_order(as_role, setup):
     client = as_role(Role.ADMIN)
     quote = client.post(QUOTES, {"diagnostic": str(diagnostic.pk), "items": LINES}).json()
     client.post(url("quote", quote["id"], "send"))
-    client.post(url("quote", quote["id"], "decide"), {"approve": True, "channel": "PRESENCIAL"})
+    client.post(
+        url("quote", quote["id"], "decide"),
+        {"approve": True, "channel": "PRESENCIAL", "decided_by_name": "Cliente"},
+    )
 
     order = client.post(url("quote", quote["id"], "create-order"), {})
     again = client.post(url("quote", quote["id"], "create-order"), {})
@@ -355,13 +390,15 @@ def test_cancel_requires_reason_and_permission(as_role, setup):
     by_mechanic = as_role(Role.MECHANIC).post(
         url("order", order, "transition"), {"to": "CANCELADA", "reason": "Desistiu"}
     )
-    reception = as_role(Role.RECEPTIONIST)
-    no_reason = reception.post(url("order", order, "transition"), {"to": "CANCELADA"})
-    ok = reception.post(
+    by_reception = as_role(Role.RECEPTIONIST).post(
         url("order", order, "transition"), {"to": "CANCELADA", "reason": "Desistiu"}
     )
+    manager = as_role(Role.MANAGER)
+    no_reason = manager.post(url("order", order, "transition"), {"to": "CANCELADA"})
+    ok = manager.post(url("order", order, "transition"), {"to": "CANCELADA", "reason": "Desistiu"})
 
     assert by_mechanic.status_code == 403
+    assert by_reception.status_code == 403
     assert no_reason.status_code == 400
     assert ok.json()["status"] == "CANCELADA"
 
@@ -437,15 +474,13 @@ def test_task_needs_order_in_progress_to_start(as_role):
     assert task.status == TaskStatus.PENDENTE
 
 
-def test_quotes_and_orders_hidden_from_mechanic_unless_involved(as_role, setup):
+def test_mechanic_sees_only_his_orders_and_no_quotes(as_role, setup):
     mine = TaskFactory(mechanic=setup["mechanic"]).service_order
     QuoteFactory(service_order=mine, customer=mine.customer, vehicle=mine.vehicle)
     ServiceOrderFactory()
-    QuoteFactory()
     mechanic = as_role(Role.MECHANIC)
 
     orders = {o["id"] for o in mechanic.get(ORDERS).json()["results"]}
-    quotes = mechanic.get(QUOTES).json()["results"]
 
     assert orders == {str(mine.pk)}
-    assert len(quotes) == 1 and Quote.objects.get(pk=quotes[0]["id"]).service_order_id == mine.pk
+    assert mechanic.get(QUOTES).status_code == 403

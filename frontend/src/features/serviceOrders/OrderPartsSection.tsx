@@ -14,7 +14,8 @@ import { colors, spacing } from '@/theme/tokens';
 import type { OrderLine, ServiceOrderDetail } from '@/types/api';
 import { formatQty } from '@/utils/format';
 
-import { useMoveOrderParts } from './queries';
+import { OrderPartRequests, RequestPartDialog } from './PartRequests';
+import { useMoveOrderParts, usePartRequests } from './queries';
 
 // Estados em que a oficina retira ou devolve peças (igual ao backend).
 const PARTS_STATUSES = ['APROVADA', 'EM_EXECUCAO', 'AGUARDANDO_PECAS', 'CONTROLO_QUALIDADE'];
@@ -82,10 +83,20 @@ function MoveDialog({ order, move, onDismiss }: { order: ServiceOrderDetail; mov
  */
 export function OrderPartsSection({ order }: { order: ServiceOrderDetail }) {
   const canIssue = usePermission('inventory.issue');
+  const canRequest = usePermission('part_requests.create');
   const [move, setMove] = useState<Move | null>(null);
+  const [requesting, setRequesting] = useState<OrderLine | null>(null);
   const lines = order.items.filter((line) => line.part);
+  const requests = usePartRequests({ service_order: order.id }, lines.length > 0);
   if (lines.length === 0) return null;
   const inProgress = PARTS_STATUSES.includes(order.status);
+  // Por pedir = aprovado − aplicado − pedidos em aberto (o servidor confirma).
+  const requestable = (line: OrderLine) =>
+    Number(line.quantity) -
+    Number(line.issued_quantity) -
+    (requests.data?.results ?? [])
+      .filter((r) => r.item === line.id && ['PENDENTE', 'VALIDADO', 'RESERVADO', 'SEM_STOCK'].includes(r.status))
+      .reduce((sum, r) => sum + Number(r.quantity), 0);
   const pending = inProgress ? lines.filter((l) => Number(l.issued_quantity) < Number(l.quantity)).length : 0;
 
   return (
@@ -112,14 +123,19 @@ export function OrderPartsSection({ order }: { order: ServiceOrderDetail }) {
             align: 'right',
             minWidth: 210,
             render: (l) =>
-              canIssue && inProgress ? (
+              inProgress && (canIssue || canRequest) ? (
                 <View style={styles.actions}>
-                  {Number(l.issued_quantity) < Number(l.quantity) ? (
+                  {canRequest && requestable(l) > 0 ? (
+                    <Button compact mode="outlined" icon="dolly" onPress={() => setRequesting(l)}>
+                      Pedir
+                    </Button>
+                  ) : null}
+                  {canIssue && Number(l.issued_quantity) < Number(l.quantity) ? (
                     <Button compact mode="contained" onPress={() => setMove({ line: l, action: 'issue-parts' })}>
                       Aplicar
                     </Button>
                   ) : null}
-                  {Number(l.issued_quantity) > 0 ? (
+                  {canIssue && Number(l.issued_quantity) > 0 ? (
                     <Button compact mode="outlined" onPress={() => setMove({ line: l, action: 'return-parts' })}>
                       Devolver
                     </Button>
@@ -130,6 +146,13 @@ export function OrderPartsSection({ order }: { order: ServiceOrderDetail }) {
         ]}
       />
       <MoveDialog order={order} move={move} onDismiss={() => setMove(null)} />
+      <RequestPartDialog
+        orderId={order.id}
+        line={requesting}
+        tasks={order.tasks}
+        remaining={requesting ? requestable(requesting) : 0}
+        onDismiss={() => setRequesting(null)}
+      />
     </SectionCard>
   );
 }

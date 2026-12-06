@@ -197,7 +197,8 @@ def reception_panel() -> dict:
 
 
 def mechanic_panel(user) -> dict:
-    """Painel do mecânico. Para o Administrador mostra o trabalho de todos os mecânicos."""
+    """Painel do mecânico. Só o Mecânico vê o seu trabalho; os restantes perfis com
+    acesso (Direcção e Chefe de oficina) vêem o trabalho de todos os mecânicos."""
     start_day, start_month = _bounds()
     orders = ServiceOrder.objects.order_by()
     tasks = ServiceOrderTask.objects.order_by()
@@ -206,7 +207,7 @@ def mechanic_panel(user) -> dict:
     hint = ""
     distinct = False
 
-    if user.role != "ADMIN":
+    if user.role == "MECHANIC":
         mechanic = mechanic_for_user(user)
         title = "O meu painel"
         if mechanic is None:

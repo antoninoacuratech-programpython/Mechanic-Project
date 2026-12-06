@@ -49,6 +49,10 @@ LOCAL_APPS = [
     "apps.diagnostics",
     "apps.service_orders",
     "apps.inventory",
+    "apps.purchasing",
+    "apps.billing",
+    "apps.hr",
+    "apps.reports",
     "apps.dashboard",
     "apps.demo",
 ]
@@ -243,6 +247,10 @@ SPECTACULAR_SETTINGS = {
         "ComponentStatusEnum": "apps.core.health.COMPONENT_STATUSES",
         "ReadinessStatusEnum": ["ok", "unavailable"],
         "RoleEnum": "apps.accounts.models.Role",
+        "PartRequestStatusEnum": "apps.service_orders.models.PartRequestStatus",
+        "PurchaseStatusEnum": "apps.purchasing.models.PurchaseStatus",
+        "InvoiceStatusEnum": "apps.billing.models.InvoiceStatus",
+        "PaymentMethodEnum": "apps.billing.models.PaymentMethod",
     },
     # Em produção o acesso ao schema exige utilizador staff (sobreposto em prod.py).
     "SERVE_PERMISSIONS": ["rest_framework.permissions.AllowAny"],

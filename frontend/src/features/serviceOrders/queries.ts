@@ -5,12 +5,27 @@ import {
   createOrder,
   createOrderFromQuote,
   createQuote,
+  createPartRequest,
   createTask,
+  actOnPartRequest,
+  listPartRequests,
+  type PartRequestAction,
+  decideDiscount,
   decideQuote,
   type DecisionInput,
+  exceptionalStart,
+  getQualityChecklist,
+  submitQualityCheck,
+  getDecisionProof,
+  requestDiscountApproval,
+  uploadDecisionProof,
   deleteTask,
   getOrder,
   getQuote,
+  getReceptionPhotoContent,
+  removeReceptionPhoto,
+  uploadReceptionPhoto,
+  validateReception,
   listCatalog,
   listOrders,
   listServiceCategories,
@@ -29,7 +44,7 @@ import {
   updateQuote,
   workOnTask,
 } from '@/services/api/serviceOrders';
-import type { LineInput, OrderStatus, Priority } from '@/types/api';
+import type { LineInput, OrderStatus, Priority, QualityCheckInput } from '@/types/api';
 
 export const soKeys = {
   catalog: (search: string) => ['catalog', search] as const,
@@ -117,6 +132,58 @@ export function useDecideQuote() {
   });
 }
 
+export function useRequestDiscount() {
+  const invalidate = useInvalidateAll();
+  return useMutation({
+    mutationFn: ({ id, note }: { id: string; note?: string }) => requestDiscountApproval(id, note),
+    onSuccess: invalidate,
+  });
+}
+
+export function useDecideDiscount() {
+  const invalidate = useInvalidateAll();
+  return useMutation({
+    mutationFn: ({ id, approve, note }: { id: string; approve: boolean; note?: string }) =>
+      decideDiscount(id, { approve, note }),
+    onSuccess: invalidate,
+  });
+}
+
+export function useUploadDecisionProof(id: string) {
+  const invalidate = useInvalidateAll();
+  return useMutation({
+    mutationFn: ({ file, name }: { file: Blob; name: string }) => uploadDecisionProof(id, file, name),
+    onSuccess: invalidate,
+  });
+}
+
+/** Abre o comprovativo numa nova janela (o ficheiro é protegido: vem como blob). */
+export async function openDecisionProof(id: string) {
+  const url = URL.createObjectURL(await getDecisionProof(id));
+  window.open(url, '_blank', 'noopener');
+  setTimeout(() => URL.revokeObjectURL(url), 60_000);
+}
+
+export function useQualityChecklist(enabled: boolean) {
+  return useQuery({ queryKey: ['quality-checklist'], queryFn: ({ signal }) => getQualityChecklist(signal), enabled, staleTime: Infinity });
+}
+
+export function useQualityCheck() {
+  const invalidate = useInvalidateAll();
+  return useMutation({
+    mutationFn: ({ id, input }: { id: string; input: QualityCheckInput }) => submitQualityCheck(id, input),
+    onSuccess: invalidate,
+  });
+}
+
+export function useExceptionalStart() {
+  const invalidate = useInvalidateAll();
+  return useMutation({
+    mutationFn: ({ id, reason }: { id: string; reason: string }) => exceptionalStart(id, reason),
+    onSuccess: invalidate,
+  });
+}
+
 export function useCreateOrderFromQuote() {
   const invalidate = useInvalidateAll();
   return useMutation({
@@ -174,6 +241,61 @@ export function useReopenOrder() {
   return useMutation({
     mutationFn: ({ id, reason }: { id: string; reason: string }) => reopenOrder(id, reason),
     onSuccess: invalidate,
+  });
+}
+
+export function useValidateReception() {
+  const invalidate = useInvalidateAll();
+  return useMutation({ mutationFn: (id: string) => validateReception(id), onSuccess: invalidate });
+}
+
+export function useUploadReceptionPhoto(orderId: string) {
+  const invalidate = useInvalidateAll();
+  return useMutation({
+    mutationFn: ({ file, name, caption }: { file: Blob; name: string; caption?: string }) =>
+      uploadReceptionPhoto(orderId, file, name, caption),
+    onSuccess: invalidate,
+  });
+}
+
+export function useRemoveReceptionPhoto() {
+  const invalidate = useInvalidateAll();
+  return useMutation({ mutationFn: (id: string) => removeReceptionPhoto(id), onSuccess: invalidate });
+}
+
+/** URL local (object URL) de uma fotografia protegida da recepção. */
+export function useReceptionPhotoUrl(id: string) {
+  return useQuery({
+    queryKey: ['reception-photo', id],
+    queryFn: async ({ signal }) => URL.createObjectURL(await getReceptionPhotoContent(id, signal)),
+    staleTime: Infinity,
+    gcTime: 10 * 60_000,
+  });
+}
+
+export function usePartRequests(params: { status?: string; service_order?: string }, enabled = true) {
+  return useQuery({
+    queryKey: ['part-requests', params],
+    queryFn: ({ signal }) => listPartRequests(params, signal),
+    enabled,
+  });
+}
+
+export function useCreatePartRequest() {
+  const invalidate = useInvalidateAll();
+  return useMutation({ mutationFn: createPartRequest, onSuccess: invalidate });
+}
+
+export function usePartRequestAction() {
+  const invalidate = useInvalidateAll();
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, ...action }: { id: string } & PartRequestAction) => actOnPartRequest(id, action),
+    onSuccess: () => {
+      invalidate();
+      void client.invalidateQueries({ queryKey: ['part-requests'] });
+      void client.invalidateQueries({ queryKey: ['inventory'] });
+    },
   });
 }
 

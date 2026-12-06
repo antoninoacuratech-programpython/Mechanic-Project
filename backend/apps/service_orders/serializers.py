@@ -1,5 +1,6 @@
 from decimal import Decimal
 
+from drf_spectacular.utils import extend_schema_field
 from rest_framework import serializers
 
 from apps.core.fields import BulkListSerializer, BulkRelatedField, RelatedField
@@ -12,13 +13,18 @@ from apps.vehicles.models import Vehicle
 from . import services
 from .models import (
     DecisionChannel,
+    FuelLevel,
     ItemType,
     OrderStatus,
+    PartRequest,
     Priority,
+    QualityCheck,
     Quote,
+    ReceptionPhoto,
     ServiceCatalogItem,
     ServiceCategory,
     ServiceOrder,
+    ServiceOrderItem,
     ServiceOrderStatusHistory,
     ServiceOrderTask,
 )
@@ -190,6 +196,19 @@ class QuoteDetailSerializer(QuoteSerializer):
     decision_channel_label = serializers.CharField(
         source="get_decision_channel_display", read_only=True
     )
+    discount_percent = serializers.SerializerMethodField()
+    discount_approval_label = serializers.CharField(
+        source="get_discount_approval_display", read_only=True
+    )
+    discount_requested_by = serializers.CharField(
+        source="discount_requested_by.full_name", read_only=True, default=None
+    )
+    discount_decided_by = serializers.CharField(
+        source="discount_decided_by.full_name", read_only=True, default=None
+    )
+    decision_proof_content_type = serializers.CharField(
+        source="decision_proof.content_type", read_only=True, default=None
+    )
 
     class Meta(QuoteSerializer.Meta):
         fields = [
@@ -202,7 +221,21 @@ class QuoteDetailSerializer(QuoteSerializer):
             "decision_channel_label",
             "decided_by_name",
             "rejection_reason",
+            "decision_proof_content_type",
+            "discount_percent",
+            "discount_approval",
+            "discount_approval_label",
+            "discount_requested_by",
+            "discount_requested_at",
+            "discount_request_note",
+            "discount_decided_by",
+            "discount_decided_at",
+            "discount_decision_note",
+            "discount_approved_percent",
         ]
+
+    def get_discount_percent(self, obj) -> str:
+        return str(services.quote_discount_percent(obj))
 
 
 class QuoteCreateSerializer(serializers.Serializer):
@@ -229,6 +262,95 @@ class QuoteDecisionSerializer(serializers.Serializer):
     approve = serializers.BooleanField()
     channel = serializers.ChoiceField(choices=DecisionChannel.choices)
     decided_by_name = serializers.CharField(max_length=150, required=False, allow_blank=True)
+    reason = serializers.CharField(max_length=255, required=False, allow_blank=True, default="")
+
+
+class DiscountRequestSerializer(serializers.Serializer):
+    note = serializers.CharField(max_length=255, required=False, allow_blank=True, default="")
+
+
+class DiscountDecisionSerializer(serializers.Serializer):
+    approve = serializers.BooleanField()
+    note = serializers.CharField(max_length=255, required=False, allow_blank=True, default="")
+
+
+class ProofUploadSerializer(serializers.Serializer):
+    file = serializers.FileField()
+
+
+class PartRequestSerializer(serializers.ModelSerializer):
+    status_label = serializers.CharField(source="get_status_display", read_only=True)
+    order_number = serializers.CharField(source="service_order.number", read_only=True)
+    vehicle_plate = serializers.CharField(source="service_order.vehicle.plate", read_only=True)
+    description = serializers.CharField(source="item.description", read_only=True)
+    part = serializers.UUIDField(source="item.part_id", read_only=True)
+    part_sku = serializers.CharField(source="item.part.sku", read_only=True, default=None)
+    part_location = serializers.CharField(source="item.part.location", read_only=True, default="")
+    part_unit = serializers.CharField(source="item.part.unit", read_only=True, default="")
+    stock_quantity = serializers.DecimalField(
+        source="item.part.quantity", max_digits=12, decimal_places=3, read_only=True, default=None
+    )
+    task_title = serializers.CharField(source="task.title", read_only=True, default=None)
+    purchase_order = serializers.UUIDField(
+        source="purchase_item.purchase_order_id", read_only=True, default=None
+    )
+    purchase_order_number = serializers.CharField(
+        source="purchase_item.purchase_order.number", read_only=True, default=None
+    )
+    requested_by = serializers.CharField(source="requested_by.full_name", default=None)
+    validated_by = serializers.CharField(source="validated_by.full_name", default=None)
+    reserved_by = serializers.CharField(source="reserved_by.full_name", default=None)
+    delivered_by = serializers.CharField(source="delivered_by.full_name", default=None)
+
+    class Meta:
+        model = PartRequest
+        fields = [
+            "id",
+            "service_order",
+            "order_number",
+            "vehicle_plate",
+            "item",
+            "description",
+            "part",
+            "part_sku",
+            "part_location",
+            "part_unit",
+            "stock_quantity",
+            "task",
+            "task_title",
+            "purchase_order",
+            "purchase_order_number",
+            "quantity",
+            "status",
+            "status_label",
+            "note",
+            "status_note",
+            "requested_by",
+            "created_at",
+            "validated_by",
+            "validated_at",
+            "reserved_by",
+            "reserved_at",
+            "delivered_by",
+            "delivered_at",
+            "closed_at",
+        ]
+
+
+class PartRequestWriteSerializer(serializers.Serializer):
+    service_order = RelatedField(queryset=ServiceOrder.objects.all())
+    item = RelatedField(queryset=ServiceOrderItem.objects.all())
+    task = RelatedField(queryset=ServiceOrderTask.objects.all(), required=False, allow_null=True)
+    quantity = serializers.DecimalField(max_digits=10, decimal_places=2, min_value=Decimal("0.01"))
+    note = serializers.CharField(max_length=255, required=False, allow_blank=True, default="")
+
+
+class PartRequestDecisionSerializer(serializers.Serializer):
+    approve = serializers.BooleanField()
+    note = serializers.CharField(max_length=255, required=False, allow_blank=True, default="")
+
+
+class OptionalReasonSerializer(serializers.Serializer):
     reason = serializers.CharField(max_length=255, required=False, allow_blank=True, default="")
 
 
@@ -317,12 +439,19 @@ class HistorySerializer(serializers.ModelSerializer):
         return OrderStatus(obj.to_status).label
 
 
+class OrderBillingSerializer(serializers.Serializer):
+    status = serializers.CharField()
+    balance = serializers.DecimalField(max_digits=16, decimal_places=2)
+    credit_authorized = serializers.BooleanField()
+
+
 class OrderSerializer(serializers.ModelSerializer):
     customer = SoCustomerRef(read_only=True)
     vehicle = SoVehicleRef(read_only=True)
     responsible = SoMechanicRef(read_only=True, allow_null=True)
     status_label = serializers.CharField(source="get_status_display", read_only=True)
     priority_label = serializers.CharField(source="get_priority_display", read_only=True)
+    billing = serializers.SerializerMethodField()
 
     class Meta:
         model = ServiceOrder
@@ -343,24 +472,104 @@ class OrderSerializer(serializers.ModelSerializer):
             "promised_at",
             "completed_at",
             "delivered_at",
+            "reception_validated_at",
             *_TOTALS,
+            "billing",
         ]
+
+    @extend_schema_field(OrderBillingSerializer(allow_null=True))
+    def get_billing(self, obj) -> dict | None:
+        """Cobrança do documento em vigor (só na lista; nulo sem documento)."""
+        status = getattr(obj, "invoice_status", None)
+        if status is None:
+            return None
+        return {
+            "status": status,
+            "balance": f"{obj.invoice_balance:.2f}",
+            "credit_authorized": obj.invoice_credit,
+        }
+
+
+class ReceptionPhotoSerializer(serializers.ModelSerializer):
+    content_type = serializers.CharField(source="file.content_type")
+    size = serializers.IntegerField(source="file.size")
+
+    class Meta:
+        model = ReceptionPhoto
+        fields = ["id", "service_order", "caption", "content_type", "size", "created_at"]
+
+
+class ReceptionPhotoUploadSerializer(serializers.Serializer):
+    file = serializers.FileField()
+    caption = serializers.CharField(max_length=200, required=False, allow_blank=True, default="")
+
+
+class QualityCheckSerializer(serializers.ModelSerializer):
+    result_label = serializers.CharField(source="get_result_display", read_only=True)
+    inspector = serializers.CharField(source="inspector.full_name", default=None)
+
+    class Meta:
+        model = QualityCheck
+        fields = [
+            "id",
+            "result",
+            "result_label",
+            "items",
+            "road_test",
+            "notes",
+            "inspector",
+            "created_at",
+        ]
+
+
+class QualityItemSerializer(serializers.Serializer):
+    label = serializers.CharField(max_length=120)
+    ok = serializers.BooleanField()
+    note = serializers.CharField(max_length=255, required=False, allow_blank=True, default="")
+
+
+class QualityCheckWriteSerializer(serializers.Serializer):
+    approve = serializers.BooleanField()
+    items = QualityItemSerializer(many=True)
+    notes = serializers.CharField(required=False, allow_blank=True, default="")
+    road_test = serializers.BooleanField(required=False, default=False)
+    mileage_out = serializers.IntegerField(min_value=0, required=False, allow_null=True)
 
 
 class OrderDetailSerializer(OrderSerializer):
     items = OrderLineSerializer(many=True, read_only=True)
+    fuel_level_label = serializers.CharField(source="get_fuel_level_display", read_only=True)
+    reception_validated_by = serializers.CharField(
+        source="reception_validated_by.full_name", read_only=True, default=None
+    )
+    reception_photos = ReceptionPhotoSerializer(many=True, read_only=True)
+    quality_checks = QualityCheckSerializer(many=True, read_only=True)
     tasks = TaskSerializer(many=True, read_only=True)
     history = HistorySerializer(many=True, read_only=True)
     quotes = QuoteSerializer(many=True, read_only=True)
     allowed_transitions = serializers.SerializerMethodField()
     worked_hours = serializers.SerializerMethodField()
+    exceptional_start_by = serializers.CharField(
+        source="exceptional_start_by.full_name", read_only=True, default=None
+    )
 
     class Meta(OrderSerializer.Meta):
         fields = [
             *OrderSerializer.Meta.fields,
             "customer_notes",
             "internal_notes",
+            "customer_complaint",
+            "fuel_level",
+            "fuel_level_label",
+            "condition_notes",
+            "belongings",
+            "reception_validated_by",
+            "reception_photos",
             "cancel_reason",
+            "exceptional_start_reason",
+            "exceptional_start_by",
+            "exceptional_start_at",
+            "quality_checks",
             "items",
             "tasks",
             "history",
@@ -392,6 +601,12 @@ class OrderCreateSerializer(serializers.Serializer):
     responsible = RelatedField(queryset=Mechanic.objects.all(), required=False, allow_null=True)
     customer_notes = serializers.CharField(required=False, allow_blank=True)
     internal_notes = serializers.CharField(required=False, allow_blank=True)
+    customer_complaint = serializers.CharField(required=False, allow_blank=True)
+    fuel_level = serializers.ChoiceField(
+        choices=FuelLevel.choices, required=False, allow_blank=True
+    )
+    condition_notes = serializers.CharField(required=False, allow_blank=True)
+    belongings = serializers.CharField(required=False, allow_blank=True)
 
 
 class OrderUpdateSerializer(serializers.Serializer):
@@ -400,6 +615,12 @@ class OrderUpdateSerializer(serializers.Serializer):
     responsible = RelatedField(queryset=Mechanic.objects.all(), required=False, allow_null=True)
     customer_notes = serializers.CharField(required=False, allow_blank=True)
     internal_notes = serializers.CharField(required=False, allow_blank=True)
+    customer_complaint = serializers.CharField(required=False, allow_blank=True)
+    fuel_level = serializers.ChoiceField(
+        choices=FuelLevel.choices, required=False, allow_blank=True
+    )
+    condition_notes = serializers.CharField(required=False, allow_blank=True)
+    belongings = serializers.CharField(required=False, allow_blank=True)
 
 
 class OrderTransitionSerializer(serializers.Serializer):

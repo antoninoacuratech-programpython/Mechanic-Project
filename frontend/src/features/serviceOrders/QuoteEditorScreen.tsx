@@ -20,6 +20,7 @@ import { useParts } from '@/features/inventory/queries';
 import { formatDate, formatKz, formatQty } from '@/utils/format';
 
 import { LinesTable } from './LinesTable';
+import { QuoteApprovalsSection } from './QuoteApprovalsSection';
 import {
   useCatalog,
   useCreateOrderFromQuote,
@@ -198,13 +199,13 @@ function DecisionDialog({ quote, onDismiss }: { quote: QuoteDetail | null; onDis
               </Chip>
             ))}
           </View>
-          <TextInput dense mode="outlined" label="Nome de quem decidiu" value={name} onChangeText={setName} />
+          <TextInput dense mode="outlined" label="Nome de quem decidiu *" value={name} onChangeText={setName} />
           {!approve ? <TextInput dense mode="outlined" label="Motivo da rejeição" value={reason} onChangeText={setReason} /> : null}
           {error ? <Text style={styles.error}>{error}</Text> : null}
         </Dialog.Content>
         <Dialog.Actions>
           <Button onPress={onDismiss}>Cancelar</Button>
-          <Button mode="contained" loading={decide.isPending} disabled={decide.isPending || (!approve && !reason.trim())} onPress={() => void submit()}>
+          <Button mode="contained" loading={decide.isPending} disabled={decide.isPending || !name.trim() || (!approve && !reason.trim())} onPress={() => void submit()}>
             Registar
           </Button>
         </Dialog.Actions>
@@ -377,6 +378,8 @@ function QuoteEditor({ quote }: { quote: QuoteDetail }) {
           </Button>
         </View>
       ) : null}
+
+      <QuoteApprovalsSection quote={quote} />
 
       {editable ? (
         <Card mode="outlined" style={styles.card}>

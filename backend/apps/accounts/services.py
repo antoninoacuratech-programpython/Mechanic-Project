@@ -284,6 +284,20 @@ def _ensure_not_last_admin(target: User) -> None:
         )
 
 
+# Perfis que só o Administrador pode atribuir ou gerir.
+_ADMIN_ONLY_ROLES = frozenset({Role.ADMIN, Role.MANAGER})
+
+
+def _ensure_can_manage_role(actor: User | None, role: str) -> None:
+    """O Gerente gere a equipa, mas não Administradores nem outros Gerentes."""
+    if actor is not None and actor.role != Role.ADMIN and role in _ADMIN_ONLY_ROLES:
+        raise DomainError(
+            "Só o Administrador pode gerir Administradores e Gerentes.",
+            code="ROLE_NOT_ALLOWED",
+            status_code=403,
+        )
+
+
 @transaction.atomic
 def create_member(
     *,
@@ -293,9 +307,14 @@ def create_member(
     first_name: str = "",
     last_name: str = "",
     phone: str = "",
+    discount_limit=None,
+    actor: User | None = None,
     request=None,
 ) -> User:
-    """O Administrador cria um utilizador com acesso imediato (sem convite)."""
+    """Cria um utilizador com acesso imediato (sem convite)."""
+    if role not in Role.values:
+        raise DomainError("Perfil inválido.", code="INVALID_ROLE", status_code=400)
+    _ensure_can_manage_role(actor, role)
     _validate_new_password(password, field="password")
     user = create_user(
         email=email,
@@ -305,12 +324,16 @@ def create_member(
         last_name=last_name,
         phone=phone,
     )
+    if discount_limit is not None:
+        user.discount_limit = discount_limit
+        user.save(update_fields=["discount_limit", "updated_at"])
     audit("member.created", request=request, entity=user, changes={"role": role})
     return user
 
 
 @transaction.atomic
 def update_member(*, actor: User, target: User, request=None, **data) -> User:
+    _ensure_can_manage_role(actor, target.role)
     changes: dict = {}
     role = data.pop("role", None)
     if role is not None and role != target.role:
@@ -318,9 +341,14 @@ def update_member(*, actor: User, target: User, request=None, **data) -> User:
             raise DomainError("Perfil inválido.", code="INVALID_ROLE", status_code=400)
         if target.pk == actor.pk:
             raise DomainError("Não pode alterar o seu próprio perfil.", code="SELF_MODIFICATION")
+        _ensure_can_manage_role(actor, role)
         _ensure_not_last_admin(target)
         changes["role"] = {"from": target.role, "to": role}
         target.role = role
+    limit = data.get("discount_limit")
+    if limit is not None and limit != target.discount_limit:
+        changes["discount_limit"] = {"from": str(target.discount_limit), "to": str(limit)}
+        target.discount_limit = limit
     for field in ("first_name", "last_name", "phone"):
         value = data.get(field)
         if value is not None and value.strip() != getattr(target, field):
@@ -344,6 +372,7 @@ def set_member_active(*, actor: User, target: User, active: bool, request=None) 
     """Desactivar termina de imediato todas as sessões do utilizador."""
     if target.pk == actor.pk:
         raise DomainError("Não pode alterar o seu próprio estado.", code="SELF_MODIFICATION")
+    _ensure_can_manage_role(actor, target.role)
     if target.is_active == active:
         return target
     if not active:

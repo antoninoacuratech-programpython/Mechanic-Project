@@ -19,11 +19,16 @@ import { formatDate, formatKz } from '@/utils/format';
 
 import { LinesTable } from './LinesTable';
 import { OrderPartsSection } from './OrderPartsSection';
+import { OrderPartRequests } from './PartRequests';
+import { ReceptionSection } from './ReceptionSection';
+import { QualitySection } from './QualitySection';
+import { InvoiceSection } from '@/features/billing/InvoiceSection';
 import { ORDER_TONE, PRIORITY_TONE } from './OrdersScreen';
 import {
   useCreateQuote,
   useCreateTask,
   useDeleteTask,
+  useExceptionalStart,
   useOrder,
   useReopenOrder,
   useTransitionOrder,
@@ -37,7 +42,7 @@ const TRANSITION_PERMISSION: Partial<Record<OrderStatus, string>> = {
   EM_EXECUCAO: 'service_orders.execute',
   AGUARDANDO_PECAS: 'service_orders.execute',
   CONTROLO_QUALIDADE: 'service_orders.execute',
-  CONCLUIDA: 'service_orders.execute',
+  CONCLUIDA: 'service_orders.quality',
   ENTREGUE: 'service_orders.deliver',
   CANCELADA: 'service_orders.cancel',
 };
@@ -256,9 +261,14 @@ function OrderView({ order }: { order: ServiceOrderDetail }) {
   const { session } = useAuth();
   const permissions = session?.permissions ?? [];
   const canQuote = usePermission('quotes.manage');
+  const canSeeQuotes = usePermission('quotes.view');
   const canReopen = usePermission('service_orders.reopen');
+  const canAuthorize = usePermission('service_orders.authorize_exception');
   const createQuote = useCreateQuote();
   const reopen = useReopenOrder();
+  const exceptional = useExceptionalStart();
+  const [authorizing, setAuthorizing] = useState(false);
+  const [exceptionReason, setExceptionReason] = useState('');
   const { notify, notifyError } = useFeedback();
   const [target, setTarget] = useState<OrderStatus | null>(null);
   const [reopening, setReopening] = useState(false);
@@ -270,6 +280,7 @@ function OrderView({ order }: { order: ServiceOrderDetail }) {
   });
   const pendingQuote = order.quotes.find((q) => q.status === 'RASCUNHO' || q.status === 'ENVIADO');
   const closed = ['CONCLUIDA', 'ENTREGUE', 'CANCELADA'].includes(order.status);
+  const beforeApproval = ['ABERTA', 'EM_DIAGNOSTICO', 'AGUARDANDO_APROVACAO'].includes(order.status);
 
   const newQuote = async () => {
     try {
@@ -331,6 +342,11 @@ function OrderView({ order }: { order: ServiceOrderDetail }) {
               {actionLabel(order.status, to)}
             </Button>
           ))}
+          {canAuthorize && beforeApproval ? (
+            <Button mode="text" icon="shield-alert-outline" onPress={() => setAuthorizing(true)}>
+              Autorização excepcional
+            </Button>
+          ) : null}
           {canReopen && (order.status === 'CONCLUIDA' || order.status === 'ENTREGUE') ? (
             <Button mode="outlined" icon="lock-open-variant-outline" onPress={() => setReopening(true)}>
               Reabrir
@@ -339,19 +355,34 @@ function OrderView({ order }: { order: ServiceOrderDetail }) {
         </Card.Actions>
       </Card>
 
+      {order.exceptional_start_at ? (
+        <View style={styles.banner}>
+          <Text style={styles.bannerText}>
+            Trabalhos autorizados sem orçamento aprovado
+            {order.exceptional_start_by ? ` por ${order.exceptional_start_by}` : ''} em {formatDate(order.exceptional_start_at)}:{' '}
+            {order.exceptional_start_reason}
+          </Text>
+        </View>
+      ) : null}
+
       {order.status === 'AGUARDANDO_APROVACAO' && pendingQuote ? (
         <View style={styles.banner}>
           <Text style={styles.bannerText}>
             A aguardar a decisão do cliente sobre o orçamento {pendingQuote.number} ({formatKz(pendingQuote.total)}).
           </Text>
-          <Button compact onPress={() => router.push(`/quotes/${pendingQuote.id}`)}>
-            Abrir orçamento
-          </Button>
+          {canSeeQuotes ? (
+            <Button compact onPress={() => router.push(`/quotes/${pendingQuote.id}`)}>
+              Abrir orçamento
+            </Button>
+          ) : null}
         </View>
       ) : null}
 
       <View style={styles.columns}>
         <View style={styles.mainColumn}>
+          <ReceptionSection order={order} />
+          <QualitySection order={order} />
+          <InvoiceSection order={order} />
           <Card mode="outlined" style={styles.card}>
             <Card.Content style={styles.section}>
               <Text style={styles.sectionTitle}>Trabalhos aprovados</Text>
@@ -364,6 +395,7 @@ function OrderView({ order }: { order: ServiceOrderDetail }) {
             </Card.Content>
           </Card>
           <OrderPartsSection order={order} />
+          <OrderPartRequests orderId={order.id} />
           <TasksSection order={order} />
         </View>
 
@@ -379,7 +411,9 @@ function OrderView({ order }: { order: ServiceOrderDetail }) {
                     <Text style={styles.muted}>{formatKz(q.total)}</Text>
                   </View>
                   <StatusChip label={q.status_label} tone={QUOTE_TONE[q.status]} />
-                  <IconButton icon="chevron-right" size={18} accessibilityLabel={`Abrir ${q.number}`} onPress={() => router.push(`/quotes/${q.id}`)} />
+                  {canSeeQuotes ? (
+                    <IconButton icon="chevron-right" size={18} accessibilityLabel={`Abrir ${q.number}`} onPress={() => router.push(`/quotes/${q.id}`)} />
+                  ) : null}
                 </View>
               ))}
             </Card.Content>
@@ -418,6 +452,36 @@ function OrderView({ order }: { order: ServiceOrderDetail }) {
 
       <TransitionDialog order={order} to={target} onDismiss={() => setTarget(null)} />
       <Portal>
+        <Dialog visible={authorizing} onDismiss={() => setAuthorizing(false)} style={styles.dialog}>
+          <Dialog.Title>Autorização excepcional</Dialog.Title>
+          <Dialog.Content style={styles.dialogContent}>
+            <Text style={styles.muted}>
+              A OS passa a Aprovada sem orçamento aprovado pelo cliente, para o Chefe de oficina distribuir as tarefas. O motivo fica
+              registado no histórico e na auditoria.
+            </Text>
+            <TextInput mode="outlined" label="Motivo *" multiline value={exceptionReason} onChangeText={setExceptionReason} />
+          </Dialog.Content>
+          <Dialog.Actions>
+            <Button onPress={() => setAuthorizing(false)}>Voltar</Button>
+            <Button
+              mode="contained"
+              disabled={!exceptionReason.trim() || exceptional.isPending}
+              loading={exceptional.isPending}
+              onPress={() =>
+                exceptional
+                  .mutateAsync({ id: order.id, reason: exceptionReason.trim() })
+                  .then(() => {
+                    notify('Trabalhos autorizados.');
+                    setAuthorizing(false);
+                    setExceptionReason('');
+                  })
+                  .catch(notifyError)
+              }
+            >
+              Autorizar
+            </Button>
+          </Dialog.Actions>
+        </Dialog>
         <Dialog visible={reopening} onDismiss={() => setReopening(false)} style={styles.dialog}>
           <Dialog.Title>Reabrir OS</Dialog.Title>
           <Dialog.Content style={styles.dialogContent}>

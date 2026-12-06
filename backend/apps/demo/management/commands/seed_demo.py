@@ -38,6 +38,10 @@ USERS = [
     ("demo-admin@mecanicapro.test", "Administrador", "Demo", Role.ADMIN),
     ("demo-rececao@mecanicapro.test", "Recepcionista", "Demo", Role.RECEPTIONIST),
     ("demo-mecanico@mecanicapro.test", "Mecânico", "Demo", Role.MECHANIC),
+    ("demo-gerente@mecanicapro.test", "Gerente", "Demo", Role.MANAGER),
+    ("demo-chefe@mecanicapro.test", "Chefe", "Demo", Role.WORKSHOP_CHIEF),
+    ("demo-armazem@mecanicapro.test", "Armazém", "Demo", Role.WAREHOUSE),
+    ("demo-caixa@mecanicapro.test", "Caixa", "Demo", Role.CASHIER),
 ]
 CUSTOMERS = [
     {"name": "João Manuel Domingos", "phone": "923 111 222", "nif": "004567890LA041"},
@@ -125,7 +129,8 @@ class Command(BaseCommand):
         if not settings.DEBUG:
             raise CommandError("seed_demo só pode correr com DEBUG=True (desenvolvimento).")
         if User.objects.filter(email=USERS[0][0]).exists():
-            self.stdout.write("Os dados de demonstração já existem; nada a fazer.")
+            self._add_missing_users()
+            self.stdout.write("Os dados de demonstração já existem.")
             if CREDENTIALS_FILE.exists():
                 self.stdout.write(f"Credenciais em {CREDENTIALS_FILE}")
             return
@@ -142,6 +147,27 @@ class Command(BaseCommand):
                 "(não versionado)."
             )
         )
+
+    def _add_missing_users(self) -> None:
+        """Acrescenta perfis novos a uma demonstração já criada, com a mesma senha."""
+        if not CREDENTIALS_FILE.exists():
+            return
+        data = json.loads(CREDENTIALS_FILE.read_text(encoding="utf-8"))
+        added = []
+        for email, first, last, role in USERS:
+            if not User.objects.filter(email=email).exists():
+                create_user(
+                    email=email,
+                    password=data["password"],
+                    role=role,
+                    first_name=first,
+                    last_name=last,
+                )
+                added.append(email)
+        if added:
+            data["users"] = [u[0] for u in USERS]
+            CREDENTIALS_FILE.write_text(json.dumps(data, indent=2), encoding="utf-8")
+            self.stdout.write(f"Utilizadores acrescentados: {', '.join(added)}")
 
     def _seed(self, password: str) -> None:
         oficina = Oficina.get()
@@ -160,6 +186,9 @@ class Command(BaseCommand):
             users[role] = create_user(
                 email=email, password=password, role=role, first_name=first, last_name=last
             )
+        # Acima de 5 % de desconto, a Recepção pede aprovação ao Gerente.
+        users[Role.RECEPTIONIST].discount_limit = Decimal(5)
+        users[Role.RECEPTIONIST].save(update_fields=["discount_limit"])
         admin = users[Role.ADMIN]
         mechanic = create_mechanic(
             user=users[Role.MECHANIC],

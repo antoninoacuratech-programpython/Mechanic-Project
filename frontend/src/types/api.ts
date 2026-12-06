@@ -28,7 +28,7 @@ export interface Paginated<T> {
 }
 
 /** Perfis da oficina. */
-export type Role = 'ADMIN' | 'RECEPTIONIST' | 'MECHANIC';
+export type Role = 'ADMIN' | 'MANAGER' | 'RECEPTIONIST' | 'WORKSHOP_CHIEF' | 'MECHANIC' | 'WAREHOUSE' | 'CASHIER';
 
 // --- Sessão -----------------------------------------------------------------
 
@@ -66,6 +66,8 @@ export interface TeamMember {
   phone: string;
   role: Role;
   role_label: string;
+  /** Desconto máximo (%) sem aprovação do gerente. */
+  discount_limit: string;
   is_active: boolean;
   last_login: string | null;
   created_at: string;
@@ -78,10 +80,12 @@ export interface TeamMemberCreateInput {
   first_name: string;
   last_name?: string;
   phone?: string;
+  discount_limit?: string;
 }
 
 export interface TeamMemberUpdateInput {
   role?: Role;
+  discount_limit?: string;
   first_name?: string;
   last_name?: string;
   phone?: string;
@@ -545,7 +549,22 @@ export interface QuoteDetail extends Quote {
   decision_channel_label: string;
   decided_by_name: string;
   rejection_reason: string;
+  /** Tipo do comprovativo da decisão; `null` se ainda não foi guardado. */
+  decision_proof_content_type: string | null;
+  /** Desconto em % do valor bruto. */
+  discount_percent: string;
+  discount_approval: DiscountApproval | '';
+  discount_approval_label: string;
+  discount_requested_by: string | null;
+  discount_requested_at: string | null;
+  discount_request_note: string;
+  discount_decided_by: string | null;
+  discount_decided_at: string | null;
+  discount_decision_note: string;
+  discount_approved_percent: string | null;
 }
+
+export type DiscountApproval = 'PENDENTE' | 'APROVADO' | 'REJEITADO';
 
 export interface QuoteCreateInput {
   service_order?: string;
@@ -555,6 +574,42 @@ export interface QuoteCreateInput {
   valid_until?: string;
   notes?: string;
   items?: LineInput[];
+}
+
+export type PartRequestStatus = 'PENDENTE' | 'VALIDADO' | 'RESERVADO' | 'SEM_STOCK' | 'ENTREGUE' | 'REJEITADO' | 'CANCELADO';
+
+/** Pedido de peças de uma linha aprovada da OS. */
+export interface PartRequest {
+  id: string;
+  service_order: string;
+  order_number: string;
+  vehicle_plate: string;
+  item: string;
+  description: string;
+  part: string | null;
+  part_sku: string | null;
+  part_location: string;
+  part_unit: string;
+  stock_quantity: string | null;
+  task: string | null;
+  task_title: string | null;
+  /** Pedido de compra que repõe a falta de stock. */
+  purchase_order: string | null;
+  purchase_order_number: string | null;
+  quantity: string;
+  status: PartRequestStatus;
+  status_label: string;
+  note: string;
+  status_note: string;
+  requested_by: string | null;
+  created_at: string;
+  validated_by: string | null;
+  validated_at: string | null;
+  reserved_by: string | null;
+  reserved_at: string | null;
+  delivered_by: string | null;
+  delivered_at: string | null;
+  closed_at: string | null;
 }
 
 export interface OrderTask {
@@ -599,12 +654,48 @@ export interface ServiceOrder extends Totals, PartyRefs {
   promised_at: string | null;
   completed_at: string | null;
   delivered_at: string | null;
+  /** Recepção validada: dados e fotografias de entrada já não mudam. */
+  reception_validated_at: string | null;
+  /** Cobrança do documento em vigor (só nas listas; nulo sem documento). */
+  billing?: { status: InvoiceStatus; balance: string; credit_authorized: boolean } | null;
+}
+
+export type FuelLevel = 'RESERVA' | 'QUARTER' | 'HALF' | 'THREE_QUARTERS' | 'FULL';
+
+export interface ReceptionPhoto {
+  id: string;
+  service_order: string;
+  caption: string;
+  content_type: string;
+  size: number;
+  created_at: string;
+}
+
+/** Dados da recepção do veículo (editáveis até à validação). */
+export interface ReceptionInput {
+  customer_complaint?: string;
+  fuel_level?: FuelLevel | '';
+  condition_notes?: string;
+  belongings?: string;
 }
 
 export interface ServiceOrderDetail extends ServiceOrder {
   customer_notes: string;
   internal_notes: string;
+  customer_complaint: string;
+  fuel_level: FuelLevel | '';
+  fuel_level_label: string;
+  condition_notes: string;
+  belongings: string;
+  reception_validated_by: string | null;
+  reception_photos: ReceptionPhoto[];
   cancel_reason: string;
+  /** Autorização da Direcção para avançar sem orçamento aprovado. */
+  exceptional_start_reason: string;
+  exceptional_start_by: string | null;
+  exceptional_start_at: string | null;
+  /** Inspecções do controlo de qualidade (mais antiga primeiro). */
+  quality_checks: QualityCheck[];
   items: OrderLine[];
   tasks: OrderTask[];
   history: OrderHistoryEntry[];
@@ -613,7 +704,32 @@ export interface ServiceOrderDetail extends ServiceOrder {
   worked_hours: string;
 }
 
-export interface OrderCreateInput {
+export interface QualityItem {
+  label: string;
+  ok: boolean;
+  note?: string;
+}
+
+export interface QualityCheck {
+  id: string;
+  result: 'APROVADO' | 'REPROVADO';
+  result_label: string;
+  items: QualityItem[];
+  road_test: boolean;
+  notes: string;
+  inspector: string | null;
+  created_at: string;
+}
+
+export interface QualityCheckInput {
+  approve: boolean;
+  items: QualityItem[];
+  notes?: string;
+  road_test?: boolean;
+  mileage_out?: number;
+}
+
+export interface OrderCreateInput extends ReceptionInput {
   diagnostic?: string;
   customer?: string;
   vehicle?: string;
@@ -742,4 +858,280 @@ export interface ToolInput {
   condition?: ToolCondition;
   location?: string;
   notes?: string;
+}
+
+// --- Compras ------------------------------------------------------------------
+
+export interface Supplier {
+  id: string;
+  name: string;
+  nif: string;
+  phone: string;
+  email: string;
+  contact_name: string;
+  address: string;
+  notes: string;
+  is_active: boolean;
+  created_at: string;
+}
+
+export type SupplierInput = Partial<Omit<Supplier, 'id' | 'created_at'>> & { name: string };
+
+export type PurchaseStatus = 'RASCUNHO' | 'PENDENTE' | 'APROVADO' | 'PARCIAL' | 'RECEBIDO' | 'REJEITADO' | 'CANCELADO';
+
+export interface PurchaseOrder {
+  id: string;
+  number: string;
+  supplier: { id: string; name: string };
+  status: PurchaseStatus;
+  status_label: string;
+  expected_date: string | null;
+  total: string;
+  created_at: string;
+}
+
+export interface PurchaseItem {
+  id: string;
+  part: string;
+  part_sku: string;
+  part_name: string;
+  part_unit: string;
+  quantity: string;
+  unit_cost: string;
+  received_quantity: string;
+  part_requests: { id: string; order_number: string; quantity: string }[];
+}
+
+export interface GoodsReceipt {
+  id: string;
+  supplier_document: string;
+  notes: string;
+  received_by: string | null;
+  created_at: string;
+  lines: { part_name: string; quantity: string; unit_cost: string }[];
+}
+
+export interface PurchaseOrderDetail extends PurchaseOrder {
+  notes: string;
+  items: PurchaseItem[];
+  receipts: GoodsReceipt[];
+  created_by: string | null;
+  submitted_by: string | null;
+  submitted_at: string | null;
+  decided_by: string | null;
+  decided_at: string | null;
+  decision_note: string;
+}
+
+export interface PurchaseLineInput {
+  part: string;
+  quantity: string;
+  unit_cost?: string | null;
+}
+
+// --- Facturação interna e caixa ---------------------------------------------------
+
+export type InvoiceStatus = 'EMITIDA' | 'PARCIAL' | 'PAGA' | 'ANULADA';
+export type PaymentMethod = 'NUMERARIO' | 'MULTICAIXA' | 'TRANSFERENCIA' | 'OUTRO';
+
+export interface Invoice {
+  id: string;
+  number: string;
+  service_order: string;
+  service_order_number: string;
+  customer: string;
+  customer_name: string;
+  vehicle_plate: string;
+  status: InvoiceStatus;
+  status_label: string;
+  total: string;
+  paid_amount: string;
+  balance: string;
+  due_date: string | null;
+  /** N.º da factura emitida no software certificado. */
+  fiscal_number: string;
+  credit_authorized: boolean;
+  created_at: string;
+}
+
+export interface InvoiceLine {
+  id: string;
+  item_type: string;
+  description: string;
+  quantity: string;
+  unit_price: string;
+  discount: string;
+  tax_rate: string;
+  line_subtotal: string;
+  line_tax: string;
+  line_total: string;
+}
+
+export interface Payment {
+  id: string;
+  number: string;
+  invoice: string;
+  invoice_number: string;
+  service_order_number: string;
+  customer_name: string;
+  amount: string;
+  method: PaymentMethod;
+  method_label: string;
+  reference: string;
+  notes: string;
+  received_by: string | null;
+  received_at: string;
+  reversed_at: string | null;
+  reversed_by: string | null;
+  reversal_reason: string;
+}
+
+export interface InvoiceDetail extends Invoice {
+  issuer_name: string;
+  issuer_nif: string;
+  issuer_address: string;
+  customer_nif: string;
+  customer_address: string;
+  vehicle_description: string;
+  subtotal: string;
+  discount_total: string;
+  tax_total: string;
+  notes: string;
+  issued_by: string | null;
+  credit_reason: string;
+  credit_authorized_by: string | null;
+  credit_authorized_at: string | null;
+  cancel_reason: string;
+  cancelled_by: string | null;
+  cancelled_at: string | null;
+  replaces: string | null;
+  replaces_number: string | null;
+  replaced_by_number: string | null;
+  lines: InvoiceLine[];
+  payments: Payment[];
+}
+
+export interface Debt {
+  customer_id: string;
+  customer_name: string;
+  invoices: number;
+  overdue: number;
+  total: string;
+  paid: string;
+  balance: string;
+}
+
+export interface CashSummary {
+  date: string;
+  methods: { method: PaymentMethod; method_label: string; count: number; received: string; reversed: string; net: string }[];
+  received: string;
+  reversed: string;
+  net: string;
+}
+
+// --- Relatórios, RH e auditoria -----------------------------------------------------
+
+export interface FinancialReport {
+  invoices_issued: number;
+  invoiced_total: string;
+  invoices_cancelled: number;
+  invoices_without_fiscal_number: number;
+  methods: { method: PaymentMethod; method_label: string; received: string; reversed: string; net: string }[];
+  received_net: string;
+  debts_count: number;
+  debts_total: string;
+  debts_overdue: string;
+}
+
+export interface OrdersReport {
+  opened: number;
+  completed: number;
+  delivered: number;
+  delivered_total: string;
+  cancelled: number;
+  average_days_to_complete: number | null;
+  open_by_status: { status: OrderStatus; status_label: string; count: number }[];
+  quotes_created: number;
+  quotes_approved: number;
+  quotes_rejected: number;
+  quote_approval_rate: number | null;
+  quality_approved: number;
+  quality_rejected: number;
+}
+
+export interface ProductivityRow {
+  mechanic: string;
+  name: string;
+  tasks_completed: number;
+  hours_worked: number;
+  orders_delivered: number;
+  labour: string;
+  quality_rejections: number;
+}
+
+export interface InventoryReport {
+  stock_value: string;
+  active_parts: number;
+  parts_below_min: number;
+  consumed_cost: string;
+  top_consumed: { part: string; sku: string; name: string; unit: string; quantity: string; cost: string }[];
+  purchases_received: string;
+  adjustment_losses: string;
+  adjustment_gains: string;
+}
+
+export interface Compensation {
+  id: string;
+  user: string | null;
+  mechanic: string | null;
+  person: string;
+  base_salary: string;
+  commission_rate: string;
+  valid_from: string;
+  notes: string;
+  created_by: string | null;
+  created_at: string;
+}
+
+export interface StaffMember {
+  kind: 'user' | 'mechanic';
+  id: string;
+  name: string;
+  role: string;
+  email: string;
+  current: { id: string; base_salary: string; commission_rate: string; valid_from: string } | null;
+}
+
+export interface Payroll {
+  year: number;
+  month: number;
+  rows: {
+    compensation: string;
+    name: string;
+    role: string;
+    email: string;
+    base_salary: string;
+    commission_rate: string;
+    valid_from: string;
+    orders: number;
+    labour: string;
+    commission: string;
+    total: string;
+  }[];
+  base_total: string;
+  commission_total: string;
+  total: string;
+}
+
+export interface AuditLogEntry {
+  id: string;
+  created_at: string;
+  actor_id: string | null;
+  actor_email: string;
+  action: string;
+  entity_type: string;
+  entity_id: string;
+  changes: Record<string, unknown>;
+  ip_address: string | null;
+  user_agent: string;
 }

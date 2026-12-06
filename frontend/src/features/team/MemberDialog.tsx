@@ -4,6 +4,8 @@ import { Dialog, Divider, Portal, Text, TextInput } from 'react-native-paper';
 
 import { Button } from '@/components/Button';
 import { RoleRadioGroup } from '@/components/RoleRadioGroup';
+import { assignableRoles } from '@/constants/roles';
+import { useAuth } from '@/contexts/AuthContext';
 import { useFeedback } from '@/contexts/FeedbackContext';
 import { getErrorMessage } from '@/services/api/errors';
 import { colors, spacing } from '@/theme/tokens';
@@ -22,6 +24,7 @@ interface Props {
 
 /** Criar ou editar um utilizador: nome, contacto, perfil e palavra-passe. */
 export function MemberDialog({ visible, member, defaultRole = 'RECEPTIONIST', onDismiss }: Props) {
+  const { session } = useAuth();
   const create = useCreateMember();
   const update = useUpdateMember();
   const { notify } = useFeedback();
@@ -33,6 +36,9 @@ export function MemberDialog({ visible, member, defaultRole = 'RECEPTIONIST', on
   const [phone, setPhone] = useState('');
   const [password, setPassword] = useState('');
   const [role, setRole] = useState<Role>(defaultRole);
+  const [discountLimit, setDiscountLimit] = useState('0');
+  // Só a Recepção tem limite: a Direcção aprova descontos e os outros perfis não orçamentam.
+  const hasDiscountLimit = role === 'RECEPTIONIST';
   const [formError, setFormError] = useState<string | null>(null);
 
   useEffect(() => {
@@ -43,6 +49,7 @@ export function MemberDialog({ visible, member, defaultRole = 'RECEPTIONIST', on
     setPhone(member?.phone ?? '');
     setPassword('');
     setRole(member?.role ?? defaultRole);
+    setDiscountLimit(String(Number(member?.discount_limit ?? 0)));
     setFormError(null);
   }, [visible, member, defaultRole]);
 
@@ -56,6 +63,11 @@ export function MemberDialog({ visible, member, defaultRole = 'RECEPTIONIST', on
     if (!creating && password && password.length < 10) {
       return setFormError('A nova palavra-passe tem de ter pelo menos 10 caracteres.');
     }
+    const limit = Number(discountLimit.replace(',', '.'));
+    if (hasDiscountLimit && (Number.isNaN(limit) || limit < 0 || limit > 100)) {
+      return setFormError('O limite de desconto é uma percentagem entre 0 e 100.');
+    }
+    const limitInput = hasDiscountLimit ? { discount_limit: limit.toFixed(2) } : {};
     try {
       if (creating) {
         await create.mutateAsync({
@@ -65,6 +77,7 @@ export function MemberDialog({ visible, member, defaultRole = 'RECEPTIONIST', on
           first_name: firstName.trim(),
           last_name: lastName.trim(),
           phone: phone.trim(),
+          ...limitInput,
         });
         notify('Utilizador criado. Já pode entrar com o e-mail e a palavra-passe definidos.');
       } else {
@@ -75,6 +88,7 @@ export function MemberDialog({ visible, member, defaultRole = 'RECEPTIONIST', on
           phone: phone.trim(),
           ...(role !== member.role ? { role } : {}),
           ...(password ? { password } : {}),
+          ...limitInput,
         });
         notify(password || role !== member.role ? 'Utilizador actualizado: terá de voltar a entrar.' : 'Utilizador actualizado.');
       }
@@ -116,7 +130,16 @@ export function MemberDialog({ visible, member, defaultRole = 'RECEPTIONIST', on
             />
             <Divider />
             <Text variant="labelLarge">Perfil</Text>
-            <RoleRadioGroup value={role} onChange={setRole} />
+            <RoleRadioGroup value={role} onChange={setRole} allowed={assignableRoles(session?.role)} />
+            {hasDiscountLimit ? (
+              <TextInput
+                mode="outlined"
+                label="Limite de desconto sem aprovação (%)"
+                value={discountLimit}
+                onChangeText={setDiscountLimit}
+                keyboardType="decimal-pad"
+              />
+            ) : null}
             {formError ? <Text style={styles.error}>{formError}</Text> : null}
           </ScrollView>
         </Dialog.ScrollArea>

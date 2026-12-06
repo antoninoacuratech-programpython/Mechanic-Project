@@ -1,4 +1,5 @@
-from django.db.models import Prefetch, Q
+from django.db.models import Exists, F, OuterRef, Prefetch, Q, Subquery
+from drf_spectacular.types import OpenApiTypes
 from drf_spectacular.utils import (
     OpenApiParameter,
     OpenApiResponse,
@@ -7,17 +8,22 @@ from drf_spectacular.utils import (
 )
 from rest_framework import mixins, serializers, status
 from rest_framework.decorators import action
-from rest_framework.exceptions import PermissionDenied
+from rest_framework.exceptions import NotFound, PermissionDenied
+from rest_framework.parsers import FormParser, JSONParser, MultiPartParser
 from rest_framework.request import Request
 from rest_framework.response import Response
 
 from apps.accounts.models import Role
 from apps.accounts.permissions_registry import has_permission
 from apps.accounts.viewsets import ScopedViewSet
+from apps.billing.models import Invoice, InvoiceStatus
+from apps.files.services import file_response
 from apps.vehicles.services import normalize_plate
 
 from . import selectors, services
 from .models import (
+    QualityCheck,
+    ReceptionPhoto,
     ServiceCatalogItem,
     ServiceCategory,
     ServiceOrderStatusHistory,
@@ -27,6 +33,9 @@ from .serializers import (
     CatalogItemSerializer,
     CatalogItemWriteSerializer,
     CategoryWriteSerializer,
+    DiscountDecisionSerializer,
+    DiscountRequestSerializer,
+    OptionalReasonSerializer,
     OrderCreateSerializer,
     OrderDetailSerializer,
     OrderFromQuoteSerializer,
@@ -34,12 +43,19 @@ from .serializers import (
     OrderTransitionSerializer,
     OrderUpdateSerializer,
     PartMoveSerializer,
+    PartRequestDecisionSerializer,
+    PartRequestSerializer,
+    PartRequestWriteSerializer,
+    ProofUploadSerializer,
+    QualityCheckWriteSerializer,
     QuoteCreateSerializer,
     QuoteDecisionSerializer,
     QuoteDetailSerializer,
     QuoteSerializer,
     QuoteUpdateSerializer,
     ReasonSerializer,
+    ReceptionPhotoSerializer,
+    ReceptionPhotoUploadSerializer,
     ServiceCategorySerializer,
     TaskSerializer,
     TaskUpdateSerializer,
@@ -50,6 +66,7 @@ TAG_CATALOG = "Catálogo de serviços"
 TAG_QUOTES = "Orçamentos"
 TAG_ORDERS = "Ordens de serviço"
 TAG_TASKS = "Tarefas"
+TAG_PART_REQUESTS = "Pedidos de peças"
 _ERRORS = {
     403: OpenApiResponse(description="PERMISSION_DENIED"),
     404: OpenApiResponse(description="NOT_FOUND (inclui registos fora do âmbito do perfil)"),
@@ -91,6 +108,20 @@ def _restrict_mechanic_pricing(user, items) -> None:
             raise PermissionDenied(
                 f"Linha {position}: o Mecânico não altera preços de tabela nem aplica descontos."
             )
+
+
+def _with_billing(queryset):
+    """Estado da cobrança (documento em vigor) na própria consulta da lista."""
+    active = Invoice.objects.filter(service_order=OuterRef("pk")).exclude(
+        status=InvoiceStatus.ANULADA
+    )
+    return queryset.annotate(
+        invoice_status=Subquery(active.values("status")[:1]),
+        invoice_balance=Subquery(
+            active.annotate(balance=F("total") - F("paid_amount")).values("balance")[:1]
+        ),
+        invoice_credit=Exists(active.filter(credit_authorized_at__isnull=False)),
+    )
 
 
 def _search(queryset, term: str):
@@ -219,7 +250,9 @@ class CatalogItemViewSet(mixins.ListModelMixin, mixins.RetrieveModelMixin, Scope
 
 
 def _quote_detail_queryset(queryset):
-    return queryset.prefetch_related("items__part")
+    return queryset.prefetch_related("items__part").select_related(
+        "decision_proof", "discount_requested_by", "discount_decided_by"
+    )
 
 
 @extend_schema_view(
@@ -227,10 +260,12 @@ def _quote_detail_queryset(queryset):
         tags=[TAG_QUOTES],
         summary="Listar orçamentos",
         description="Permissão: quotes.view. O Mecânico só vê os das suas OS/diagnósticos. "
-        "Filtros `status`, `service_order`, `diagnostic`, `search` (número, matrícula, cliente).",
+        "Filtros `status` (lista com vírgulas), `service_order`, `diagnostic`, "
+        "`discount_approval` (ex.: PENDENTE), "
+        "`search` (número, matrícula, cliente).",
         parameters=[
             OpenApiParameter(name, str, required=False)
-            for name in ("status", "service_order", "diagnostic")
+            for name in ("status", "service_order", "diagnostic", "discount_approval")
         ],
     ),
     retrieve=extend_schema(
@@ -248,6 +283,10 @@ class QuoteViewSet(mixins.ListModelMixin, mixins.RetrieveModelMixin, ScopedViewS
         "partial_update": "quotes.manage",
         "send": "quotes.manage",
         "decide": "quotes.decide",
+        "request_discount": "quotes.manage",
+        "decide_discount": "quotes.approve_discount",
+        "decision_proof": "quotes.view",
+        "upload_decision_proof": "quotes.decide",
         "create_order": "service_orders.manage",
     }
 
@@ -258,10 +297,12 @@ class QuoteViewSet(mixins.ListModelMixin, mixins.RetrieveModelMixin, ScopedViewS
         if self.action == "retrieve":
             queryset = _quote_detail_queryset(queryset)
         params = self.request.query_params
+        if params.get("status"):
+            queryset = queryset.filter(status__in=params["status"].split(","))
         for param, field in (
-            ("status", "status"),
             ("service_order", "service_order_id"),
             ("diagnostic", "diagnostic_id"),
+            ("discount_approval", "discount_approval"),
         ):
             if params.get(param):
                 queryset = queryset.filter(**{field: params[param]})
@@ -317,7 +358,11 @@ class QuoteViewSet(mixins.ListModelMixin, mixins.RetrieveModelMixin, ScopedViewS
     @extend_schema(
         tags=[TAG_QUOTES],
         summary="Enviar ao cliente",
-        description="Permissão: quotes.manage. A OS associada passa a Aguardando aprovação.",
+        description=(
+            "Permissão: quotes.manage. A OS associada passa a Aguardando aprovação. Um desconto "
+            "acima do limite de quem envia exige aprovação do gerente "
+            "(409 DISCOUNT_APPROVAL_REQUIRED, `details.percent` e `details.limit`)."
+        ),
         request=None,
         responses={200: QuoteDetailSerializer, **_ERRORS},
     )
@@ -330,8 +375,8 @@ class QuoteViewSet(mixins.ListModelMixin, mixins.RetrieveModelMixin, ScopedViewS
         tags=[TAG_QUOTES],
         summary="Registar aprovação ou rejeição do cliente",
         description=(
-            "Permissão: quotes.decide (Administrador, Recepcionista). Regista canal e nome de "
-            "quem decidiu. Aprovar copia as linhas para a OS (snapshot) e aprova-a. "
+            "Permissão: quotes.decide. Regista canal e nome de quem decidiu (obrigatório). "
+            "Aprovar copia as linhas para a OS (snapshot) e aprova-a. "
             "Rejeitar exige `reason`. Fora da validade: 409 QUOTE_EXPIRED."
         ),
         request=QuoteDecisionSerializer,
@@ -344,6 +389,86 @@ class QuoteViewSet(mixins.ListModelMixin, mixins.RetrieveModelMixin, ScopedViewS
         data.is_valid(raise_exception=True)
         services.decide_quote(
             quote=quote, actor=request.user, request=request, **data.validated_data
+        )
+        return self._detail(quote)
+
+    @extend_schema(
+        tags=[TAG_QUOTES],
+        summary="Pedir aprovação do desconto",
+        description=(
+            "Permissão: quotes.manage. Para orçamentos em rascunho com desconto. "
+            "409 NO_DISCOUNT, DISCOUNT_ALREADY_REQUESTED, QUOTE_LOCKED."
+        ),
+        request=DiscountRequestSerializer,
+        responses={200: QuoteDetailSerializer, **_ERRORS},
+    )
+    @action(detail=True, methods=["post"], url_path="request-discount")
+    def request_discount(self, request: Request, pk=None) -> Response:
+        quote = self.get_object()
+        data = DiscountRequestSerializer(data=request.data)
+        data.is_valid(raise_exception=True)
+        services.request_discount_approval(
+            quote=quote, actor=request.user, request=request, **data.validated_data
+        )
+        return self._detail(quote)
+
+    @extend_schema(
+        tags=[TAG_QUOTES],
+        summary="Aprovar ou recusar o desconto",
+        description=(
+            "Permissão: quotes.approve_discount (Direcção). Quem pediu não decide "
+            "(403 SELF_APPROVAL_NOT_ALLOWED). Recusar exige `note`. Aprovar fixa a "
+            "percentagem: um desconto maior volta a exigir aprovação. 409 NO_DISCOUNT_REQUEST."
+        ),
+        request=DiscountDecisionSerializer,
+        responses={200: QuoteDetailSerializer, **_ERRORS},
+    )
+    @action(detail=True, methods=["post"], url_path="decide-discount")
+    def decide_discount(self, request: Request, pk=None) -> Response:
+        quote = self.get_object()
+        data = DiscountDecisionSerializer(data=request.data)
+        data.is_valid(raise_exception=True)
+        services.decide_discount(
+            quote=quote, actor=request.user, request=request, **data.validated_data
+        )
+        return self._detail(quote)
+
+    @extend_schema(
+        tags=[TAG_QUOTES],
+        summary="Comprovativo da decisão do cliente (conteúdo)",
+        description="Permissão: quotes.view. 404 se ainda não foi guardado.",
+        responses={(200, "*/*"): OpenApiTypes.BINARY, **_ERRORS},
+    )
+    @action(
+        detail=True,
+        methods=["get"],
+        url_path="decision-proof",
+        parser_classes=[MultiPartParser, FormParser, JSONParser],
+    )
+    def decision_proof(self, request: Request, pk=None):
+        quote = self.get_object()
+        if not quote.decision_proof_id:
+            raise NotFound("O orçamento não tem comprovativo.")
+        return file_response(quote.decision_proof)
+
+    @extend_schema(
+        tags=[TAG_QUOTES],
+        summary="Guardar o comprovativo da decisão (multipart)",
+        description=(
+            "Permissão: quotes.decide. Campo `file` (fotografia ou PDF). Só depois de "
+            "registada a decisão (409 QUOTE_NOT_DECIDED); não se substitui "
+            "(409 PROOF_ALREADY_STORED)."
+        ),
+        request={"multipart/form-data": ProofUploadSerializer},
+        responses={200: QuoteDetailSerializer, **_ERRORS},
+    )
+    @decision_proof.mapping.post
+    def upload_decision_proof(self, request: Request, pk=None) -> Response:
+        quote = self.get_object()
+        data = ProofUploadSerializer(data=request.data)
+        data.is_valid(raise_exception=True)
+        services.attach_decision_proof(
+            quote=quote, upload=data.validated_data["file"], actor=request.user, request=request
         )
         return self._detail(quote)
 
@@ -384,7 +509,9 @@ def _order_detail_queryset(queryset):
         ),
         "quotes__customer",
         "quotes__vehicle",
-    )
+        Prefetch("reception_photos", queryset=ReceptionPhoto.objects.select_related("file")),
+        Prefetch("quality_checks", queryset=QualityCheck.objects.select_related("inspector")),
+    ).select_related("reception_validated_by", "exceptional_start_by")
 
 
 @extend_schema_view(
@@ -394,11 +521,12 @@ def _order_detail_queryset(queryset):
         description=(
             "Permissão: service_orders.view. O Mecânico só vê as OS onde tem tarefas ou é "
             "responsável. Filtros `status` (lista com vírgulas), `vehicle`, `customer`, "
-            "`search` (número, matrícula, cliente)."
+            "`invoiced` (true/false: com documento de cobrança em vigor), "
+            "`search` (número, matrícula, cliente). `billing`: estado da cobrança."
         ),
         parameters=[
             OpenApiParameter(name, str, required=False)
-            for name in ("status", "vehicle", "customer")
+            for name in ("status", "vehicle", "customer", "invoiced")
         ],
     ),
     retrieve=extend_schema(
@@ -419,6 +547,12 @@ class ServiceOrderViewSet(mixins.ListModelMixin, mixins.RetrieveModelMixin, Scop
         "reopen": "service_orders.reopen",
         "issue_parts": "inventory.issue",
         "return_parts": "inventory.issue",
+        "validate_reception": "service_orders.manage",
+        "reception_photos": "service_orders.view",
+        "upload_reception_photo": "service_orders.manage",
+        "exceptional_start": "service_orders.authorize_exception",
+        "quality_check": "service_orders.quality",
+        "quality_checklist": "service_orders.view",
     }
 
     def scoped_queryset(self, user):
@@ -434,6 +568,10 @@ class ServiceOrderViewSet(mixins.ListModelMixin, mixins.RetrieveModelMixin, Scop
         for param, field in (("vehicle", "vehicle_id"), ("customer", "customer_id")):
             if params.get(param):
                 queryset = queryset.filter(**{field: params[param]})
+        if self.action == "list":
+            queryset = _with_billing(queryset)
+            if params.get("invoiced") in ("true", "false"):
+                queryset = queryset.filter(invoice_status__isnull=params["invoiced"] == "false")
         return _search(queryset, params.get("search"))
 
     def get_serializer_class(self):
@@ -574,6 +712,156 @@ class ServiceOrderViewSet(mixins.ListModelMixin, mixins.RetrieveModelMixin, Scop
         )
         return self._detail(order)
 
+    @extend_schema(
+        tags=[TAG_ORDERS],
+        summary="Validar a recepção do veículo",
+        description=(
+            "Permissão: service_orders.manage. Exige a reclamação do cliente. Depois de "
+            "validada, os dados e as fotografias da recepção já não se alteram "
+            "(409 RECEPTION_VALIDATED)."
+        ),
+        request=None,
+        responses={200: OrderDetailSerializer, **_ERRORS},
+    )
+    @action(detail=True, methods=["post"], url_path="validate-reception")
+    def validate_reception(self, request: Request, pk=None) -> Response:
+        order = services.validate_reception(
+            order=self.get_object(), actor=request.user, request=request
+        )
+        return self._detail(order)
+
+    @extend_schema(
+        tags=[TAG_ORDERS],
+        summary="Início excepcional (sem orçamento aprovado)",
+        description=(
+            "Permissão: service_orders.authorize_exception (Direcção). Exige `reason`; só de "
+            "Aberta, Em diagnóstico ou Aguardando aprovação. A OS passa a Aprovada (o Chefe "
+            "distribui as tarefas e inicia) e o motivo fica no histórico e na auditoria."
+        ),
+        request=ReasonSerializer,
+        responses={200: OrderDetailSerializer, **_ERRORS},
+    )
+    @action(detail=True, methods=["post"], url_path="exceptional-start")
+    def exceptional_start(self, request: Request, pk=None) -> Response:
+        order = self.get_object()
+        data = ReasonSerializer(data=request.data)
+        data.is_valid(raise_exception=True)
+        order = services.exceptional_start(
+            order=order, reason=data.validated_data["reason"], actor=request.user, request=request
+        )
+        return self._detail(order)
+
+    @extend_schema(
+        tags=[TAG_ORDERS],
+        summary="Pontos da checklist de controlo de qualidade",
+        description="Permissão: service_orders.view.",
+        responses={200: serializers.ListSerializer(child=serializers.CharField())},
+    )
+    @action(detail=False, methods=["get"], url_path="quality-checklist")
+    def quality_checklist(self, request: Request) -> Response:
+        return Response(list(services.QUALITY_CHECKLIST))
+
+    @extend_schema(
+        tags=[TAG_ORDERS],
+        summary="Registar o controlo de qualidade",
+        description=(
+            "Permissão: service_orders.quality (Chefe, Direcção). OS em controlo de qualidade. "
+            "`items`: todos os pontos da checklist (`label`, `ok`, `note`). Aprovar exige todos "
+            "conformes e `mileage_out` (OS concluída); reprovar devolve à execução (motivo: "
+            "pontos não conformes e `notes`). Quem trabalhou na OS não inspecciona "
+            "(403 SELF_INSPECTION_NOT_ALLOWED)."
+        ),
+        request=QualityCheckWriteSerializer,
+        responses={200: OrderDetailSerializer, **_ERRORS},
+    )
+    @action(detail=True, methods=["post"], url_path="quality-check")
+    def quality_check(self, request: Request, pk=None) -> Response:
+        order = self.get_object()
+        data = QualityCheckWriteSerializer(data=request.data)
+        data.is_valid(raise_exception=True)
+        order = services.quality_check(
+            order=order, actor=request.user, request=request, **data.validated_data
+        )
+        return self._detail(order)
+
+    @extend_schema(
+        tags=[TAG_ORDERS],
+        summary="Fotografias da recepção",
+        description="Permissão: service_orders.view.",
+        responses={200: ReceptionPhotoSerializer(many=True), **_ERRORS},
+    )
+    @action(
+        detail=True,
+        methods=["get"],
+        url_path="reception-photos",
+        parser_classes=[MultiPartParser, FormParser, JSONParser],
+    )
+    def reception_photos(self, request: Request, pk=None) -> Response:
+        photos = self.get_object().reception_photos.select_related("file")
+        return Response(ReceptionPhotoSerializer(photos, many=True).data)
+
+    @extend_schema(
+        tags=[TAG_ORDERS],
+        summary="Enviar fotografia da recepção (multipart)",
+        description=(
+            "Permissão: service_orders.manage. Campo `file` (JPEG, PNG ou WEBP, máx. 10 MB) "
+            "e `caption`. Máx. 20 por recepção (409 PHOTO_LIMIT_REACHED); recusada depois da "
+            "validação (409 RECEPTION_VALIDATED)."
+        ),
+        request={"multipart/form-data": ReceptionPhotoUploadSerializer},
+        responses={201: ReceptionPhotoSerializer, **_ERRORS},
+    )
+    @reception_photos.mapping.post
+    def upload_reception_photo(self, request: Request, pk=None) -> Response:
+        order = self.get_object()
+        data = ReceptionPhotoUploadSerializer(data=request.data)
+        data.is_valid(raise_exception=True)
+        photo = services.add_reception_photo(
+            order=order,
+            upload=data.validated_data["file"],
+            caption=data.validated_data["caption"],
+            actor=request.user,
+            request=request,
+        )
+        return Response(ReceptionPhotoSerializer(photo).data, status=status.HTTP_201_CREATED)
+
+
+@extend_schema_view(
+    retrieve=extend_schema(tags=[TAG_ORDERS], summary="Metadados da fotografia da recepção"),
+)
+class ReceptionPhotoViewSet(mixins.RetrieveModelMixin, ScopedViewSet):
+    serializer_class = ReceptionPhotoSerializer
+    permission_map = {
+        "retrieve": "service_orders.view",
+        "content": "service_orders.view",
+        "destroy": "service_orders.manage",
+    }
+
+    def scoped_queryset(self, user):
+        return ReceptionPhoto.objects.filter(
+            service_order__in=selectors.orders_for_user(user)
+        ).select_related("file", "service_order")
+
+    @extend_schema(
+        tags=[TAG_ORDERS],
+        summary="Conteúdo da fotografia da recepção",
+        description="Permissão: service_orders.view. Só para OS visíveis ao perfil.",
+        responses={(200, "image/*"): OpenApiTypes.BINARY, **_ERRORS},
+    )
+    @action(detail=True, methods=["get"])
+    def content(self, request: Request, pk=None):
+        return file_response(self.get_object().file)
+
+    @extend_schema(
+        tags=[TAG_ORDERS],
+        summary="Remover fotografia da recepção",
+        description="Permissão: service_orders.manage. Só antes de validar a recepção.",
+        responses={204: None, **_ERRORS},
+    )
+    def destroy(self, request: Request, pk=None) -> Response:
+        services.remove_reception_photo(photo=self.get_object(), request=request)
+        return Response(status=status.HTTP_204_NO_CONTENT)
+
 
 # --- Tarefas -----------------------------------------------------------------------
 
@@ -703,3 +991,142 @@ class TaskViewSet(mixins.ListModelMixin, mixins.RetrieveModelMixin, ScopedViewSe
     @action(detail=True, methods=["post"])
     def complete(self, request: Request, pk=None) -> Response:
         return self._work(request, "complete")
+
+
+# --- Pedidos de peças --------------------------------------------------------------
+
+
+@extend_schema_view(
+    list=extend_schema(
+        tags=[TAG_PART_REQUESTS],
+        summary="Listar pedidos de peças",
+        description=(
+            "Permissão: service_orders.view. O Mecânico vê os pedidos das suas OS. Filtros "
+            "`status` (lista com vírgulas), `service_order`."
+        ),
+        parameters=[
+            OpenApiParameter(name, str, required=False) for name in ("status", "service_order")
+        ],
+    ),
+    retrieve=extend_schema(tags=[TAG_PART_REQUESTS], summary="Detalhe do pedido de peças"),
+)
+class PartRequestViewSet(mixins.ListModelMixin, mixins.RetrieveModelMixin, ScopedViewSet):
+    serializer_class = PartRequestSerializer
+    permission_map = {
+        "list": "service_orders.view",
+        "retrieve": "service_orders.view",
+        "create": "part_requests.create",
+        "validate": "part_requests.validate",
+        "reserve": "inventory.issue",
+        "deliver": "inventory.issue",
+        # Quem pediu, o Chefe ou o Armazém (verificado no serviço).
+        "cancel": "service_orders.view",
+    }
+
+    def scoped_queryset(self, user):
+        queryset = selectors.part_requests_for_user(user)
+        params = self.request.query_params
+        if params.get("status"):
+            queryset = queryset.filter(status__in=params["status"].split(","))
+        if params.get("service_order"):
+            queryset = queryset.filter(service_order_id=params["service_order"])
+        return queryset
+
+    def _respond(self, part_request, code=status.HTTP_200_OK) -> Response:
+        fresh = selectors.part_requests_for_user(self.request.user).get(pk=part_request.pk)
+        return Response(PartRequestSerializer(fresh).data, status=code)
+
+    @extend_schema(
+        tags=[TAG_PART_REQUESTS],
+        summary="Pedir peças de uma linha aprovada da OS",
+        description=(
+            "Permissão: part_requests.create (Mecânico, Chefe, Direcção). A linha tem de estar "
+            "ligada a uma peça do stock; não se pede mais do que a quantidade aprovada por "
+            "aplicar (409 PART_QUANTITY_EXCEEDED). Pedido do Chefe/Direcção nasce validado."
+        ),
+        request=PartRequestWriteSerializer,
+        responses={201: PartRequestSerializer, **_ERRORS},
+    )
+    def create(self, request: Request) -> Response:
+        data = PartRequestWriteSerializer(data=request.data, context={"request": request})
+        data.is_valid(raise_exception=True)
+        values = dict(data.validated_data)
+        order = values.pop("service_order")
+        if not selectors.orders_for_user(request.user).filter(pk=order.pk).exists():
+            raise serializers.ValidationError({"service_order": ["Registo não encontrado."]})
+        part_request = services.create_part_request(
+            order=order, actor=request.user, request=request, **values
+        )
+        return self._respond(part_request, status.HTTP_201_CREATED)
+
+    @extend_schema(
+        tags=[TAG_PART_REQUESTS],
+        summary="Validar ou rejeitar o pedido (Chefe)",
+        description="Permissão: part_requests.validate. Rejeitar exige `note`.",
+        request=PartRequestDecisionSerializer,
+        responses={200: PartRequestSerializer, **_ERRORS},
+    )
+    @action(detail=True, methods=["post"])
+    def validate(self, request: Request, pk=None) -> Response:
+        part_request = self.get_object()
+        data = PartRequestDecisionSerializer(data=request.data)
+        data.is_valid(raise_exception=True)
+        part_request = services.validate_part_request(
+            part_request=part_request, actor=request.user, request=request, **data.validated_data
+        )
+        return self._respond(part_request)
+
+    @extend_schema(
+        tags=[TAG_PART_REQUESTS],
+        summary="Reservar stock (Armazém)",
+        description=(
+            "Permissão: inventory.issue. Reserva o stock livre (não reservado para outros "
+            "pedidos); sem stock suficiente o pedido fica Sem stock (aguarda compra). "
+            "Repetir a reserva de um pedido sem stock volta a verificar."
+        ),
+        request=None,
+        responses={200: PartRequestSerializer, **_ERRORS},
+    )
+    @action(detail=True, methods=["post"])
+    def reserve(self, request: Request, pk=None) -> Response:
+        part_request = services.reserve_part_request(
+            part_request=self.get_object(), actor=request.user, request=request
+        )
+        return self._respond(part_request)
+
+    @extend_schema(
+        tags=[TAG_PART_REQUESTS],
+        summary="Entregar as peças (Armazém)",
+        description=(
+            "Permissão: inventory.issue. Dá saída de stock na linha da OS. Erros "
+            "INSUFFICIENT_STOCK, STOCK_RESERVED, PART_QUANTITY_EXCEEDED, ORDER_NOT_IN_PROGRESS."
+        ),
+        request=None,
+        responses={200: PartRequestSerializer, **_ERRORS},
+    )
+    @action(detail=True, methods=["post"])
+    def deliver(self, request: Request, pk=None) -> Response:
+        part_request = services.deliver_part_request(
+            part_request=self.get_object(), actor=request.user, request=request
+        )
+        return self._respond(part_request)
+
+    @extend_schema(
+        tags=[TAG_PART_REQUESTS],
+        summary="Cancelar o pedido",
+        description="Quem pediu, o Chefe ou o Armazém. Liberta a reserva.",
+        request=OptionalReasonSerializer,
+        responses={200: PartRequestSerializer, **_ERRORS},
+    )
+    @action(detail=True, methods=["post"])
+    def cancel(self, request: Request, pk=None) -> Response:
+        part_request = self.get_object()
+        data = OptionalReasonSerializer(data=request.data)
+        data.is_valid(raise_exception=True)
+        part_request = services.cancel_part_request(
+            part_request=part_request,
+            reason=data.validated_data["reason"],
+            actor=request.user,
+            request=request,
+        )
+        return self._respond(part_request)
