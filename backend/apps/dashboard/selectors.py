@@ -256,7 +256,7 @@ def admin_panel() -> dict:
                 tone="success",
                 hint="Aprovados este mês",
             ),
-            _stat("orders_pending", "Serviços pendentes", orders["pending"], tone="danger"),
+            _stat("orders_pending", "Serviços pendentes", orders["pending"], tone="info"),
             _stat("orders_ready", "Prontos para entrega", orders["ready"], tone="info"),
             _stat("deliveries_month", "Entregas do mês", orders["delivered_month"], tone="success"),
             _stat("parts_total", "Produtos registados", parts["total"]),
@@ -332,7 +332,7 @@ def reception_panel() -> dict:
                 "orders_pending",
                 "Serviços pendentes",
                 orders["pending"],
-                tone="danger",
+                tone="info",
                 hint=(
                     f"Prontos para entrega: {orders['ready']} · "
                     f"Entregues hoje: {orders['delivered_today']}"
@@ -421,7 +421,7 @@ def _mechanic_payload(title, hint, orders, open_tasks, pending_quotes, charts) -
         "title": title,
         "stats": [
             _stat(
-                "orders_pending", "Serviços pendentes", orders["pending"], tone="danger", hint=hint
+                "orders_pending", "Serviços pendentes", orders["pending"], tone="info", hint=hint
             ),
             _stat("tasks_open", "Tarefas por fazer", open_tasks, tone="warning", hint=hint),
             _stat(
@@ -431,7 +431,9 @@ def _mechanic_payload(title, hint, orders, open_tasks, pending_quotes, charts) -
                 tone="success",
                 hint="Concluídos este mês",
             ),
-            _stat("quotes_pending", "Orçamentos pendentes", pending_quotes, tone="info", hint=hint),
+            _stat(
+                "quotes_pending", "Orçamentos pendentes", pending_quotes, tone="warning", hint=hint
+            ),
         ],
         "charts": charts,
     }

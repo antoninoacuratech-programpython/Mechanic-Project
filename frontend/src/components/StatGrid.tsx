@@ -1,6 +1,9 @@
+import { type Href, useRouter } from 'expo-router';
 import { useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 
+import { useAuth } from '@/contexts/AuthContext';
+import { canOpen } from '@/navigation/menu';
 import { spacing } from '@/theme/tokens';
 import type { PanelStat } from '@/types/api';
 
@@ -18,16 +21,40 @@ export function statColumns(width: number, count: number): number {
   return best;
 }
 
+/** Lista que cada indicador resume; o cartão abre-a se o perfil a puder ver. */
+const LINKS: Record<string, Href & string> = {
+  orders_pending: '/orders',
+  orders_ready: '/deliveries',
+  tasks_open: '/orders',
+  services_today: '/orders',
+  quotes_pending: '/quotes',
+  low_stock: '/low-stock',
+  parts_total: '/inventory',
+  customers_total: '/customers',
+  mechanics_total: '/mechanics',
+};
+
 /** Indicadores em grelha certa: cartões todos da mesma largura. */
 export function StatGrid({ stats }: { stats: PanelStat[] }) {
+  const router = useRouter();
+  const { session } = useAuth();
+  const permissions = session?.permissions ?? [];
   const [width, setWidth] = useState(0);
   const columns = statColumns(width, stats.length);
   return (
     <View style={styles.grid} onLayout={(event) => setWidth(event.nativeEvent.layout.width)}>
       {width > 0
-        ? stats.map((stat) => (
-            <StatCard key={stat.key} stat={stat} style={{ width: Math.floor((width - GAP * (columns - 1)) / columns) }} />
-          ))
+        ? stats.map((stat) => {
+            const href = LINKS[stat.key];
+            return (
+              <StatCard
+                key={stat.key}
+                stat={stat}
+                style={{ width: Math.floor((width - GAP * (columns - 1)) / columns) }}
+                onPress={href && canOpen(href, permissions) ? () => router.navigate(href) : undefined}
+              />
+            );
+          })
         : null}
     </View>
   );

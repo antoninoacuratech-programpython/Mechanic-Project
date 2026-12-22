@@ -7,6 +7,7 @@ import { layout } from '@/theme/tokens';
 import type { PanelKind } from '@/types/api';
 
 import { ReceptionLists } from './ReceptionLists';
+import { WorkshopBoard } from './WorkshopBoard';
 import { usePanel } from './queries';
 
 /** Indicadores e gráficos de um painel. */
@@ -23,6 +24,7 @@ export function PanelView({ panel }: { panel: PanelKind }) {
               <ChartCard key={chart.key} chart={chart} />
             ))}
           </View>
+          {panel === 'mechanic' ? <WorkshopBoard /> : null}
         </View>
       )}
     </QueryState>

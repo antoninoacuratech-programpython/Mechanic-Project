@@ -1,4 +1,4 @@
-import type { Invoice, ServiceOrderDetail } from '@/types/api';
+import type { Invoice, OrderStatus, ServiceOrderDetail } from '@/types/api';
 
 import { formatKz } from './format';
 
@@ -13,6 +13,17 @@ export interface NextStep {
   /** Perfil que costuma dar o passo (a Direcção pode sempre). */
   who: string;
 }
+
+/** Resumo do próximo passo para listas, onde só se conhece o estado da OS. */
+export const STEP_BY_STATUS: Partial<Record<OrderStatus, string>> = {
+  ABERTA: 'Criar o orçamento',
+  EM_DIAGNOSTICO: 'Terminar o diagnóstico',
+  AGUARDANDO_APROVACAO: 'Aguardar a resposta do cliente',
+  APROVADA: 'Atribuir tarefas e iniciar',
+  EM_EXECUCAO: 'Concluir as tarefas',
+  AGUARDANDO_PECAS: 'Retomar quando houver peças',
+  CONTROLO_QUALIDADE: 'Fazer a inspecção final',
+};
 
 /**
  * O que falta fazer a seguir na OS e quem o faz, pelas mesmas regras da API.

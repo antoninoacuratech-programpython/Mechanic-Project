@@ -91,8 +91,6 @@ export const chartColors = {
   green: '#2E9E6A',
   /** Crítico. */
   red: '#D14343',
-  /** Informação: entregas. */
-  cyan: '#0891B2',
   /** Neutro. */
   gray: '#64748B',
   /** Números e texto. */
@@ -120,6 +118,7 @@ export const radius = { sm: 8, md: 12, lg: 16, xl: 32, pill: 999 } as const;
 /** Sombras — `boxShadow` é suportado na Web e na nova arquitectura RN. */
 export const shadows = {
   card: { boxShadow: '0 1px 2px rgba(29,41,53,0.05)' },
+  hover: { boxShadow: '0 4px 14px rgba(29,41,53,0.10)' },
   pop: { boxShadow: '0 12px 32px rgba(29,41,53,0.18)' },
   login: { boxShadow: '-40px 40px 60px rgba(70,120,170,0.35)' },
 } as const;
