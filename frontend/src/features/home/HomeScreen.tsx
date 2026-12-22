@@ -5,7 +5,7 @@ import { Button } from '@/components/Button';
 import { PageHeader } from '@/components/PageHeader';
 import { Screen } from '@/components/Screen';
 import { SectionCard } from '@/components/SectionCard';
-import { useAuth } from '@/contexts/AuthContext';
+import { useAuth, usePermission } from '@/contexts/AuthContext';
 import { menuFor } from '@/navigation/menu';
 import { AppIcon } from '@/theme/icons';
 import { colors, spacing } from '@/theme/tokens';
@@ -40,12 +40,24 @@ function Shortcuts({ permissions }: { permissions: readonly string[] }) {
 
 /** Painel inicial: os indicadores do perfil de quem entrou. */
 export function HomeScreen() {
+  const router = useRouter();
   const { session } = useAuth();
+  const canReceive = usePermission('service_orders.manage');
   const user = session!.user;
   const panel = PANEL_FOR_ROLE[session!.role];
   return (
     <Screen>
-      <PageHeader title={`Olá, ${user.first_name || user.full_name}`} subtitle={session!.role_label} />
+      <PageHeader
+        title={`Olá, ${user.first_name || user.full_name}`}
+        subtitle={session!.role_label}
+        actions={
+          canReceive ? (
+            <Button mode="contained" icon="plus" onPress={() => router.navigate('/atendimento')}>
+              Novo atendimento
+            </Button>
+          ) : null
+        }
+      />
       {panel ? <PanelView panel={panel} /> : <Shortcuts permissions={session!.permissions} />}
     </Screen>
   );

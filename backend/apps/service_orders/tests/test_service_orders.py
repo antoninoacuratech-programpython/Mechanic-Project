@@ -151,22 +151,20 @@ def test_editing_sent_quote_creates_revision(as_role, setup):
     assert edited.json()["total"] == "17100.00"
 
 
-def test_decision_requires_sent_quote_and_reason_to_reject(as_role, setup):
+def test_decision_requires_reason_to_reject_and_locks_the_quote(as_role, setup):
     client = as_role(Role.RECEPTIONIST)
     quote = client.post(QUOTES, {**parties(setup), "items": LINES}).json()
     decide = url("quote", quote["id"], "decide")
 
-    early = client.post(
-        decide, {"approve": True, "channel": "TELEFONE", "decided_by_name": "Cliente"}
-    )
     client.post(url("quote", quote["id"], "send"))
     no_reason = client.post(decide, {"approve": False, "channel": "TELEFONE"})
     approved = client.post(
         decide, {"approve": True, "channel": "PRESENCIAL", "decided_by_name": "João Domingos"}
     )
+    again = client.post(decide, {"approve": True})
     locked = client.patch(url("quote", quote["id"]), {"notes": "x"})
 
-    assert early.status_code == 409
+    assert again.status_code == 409
     assert no_reason.status_code == 400
     assert approved.json()["status"] == "APROVADO"
     assert approved.json()["decided_by_name"] == "João Domingos"

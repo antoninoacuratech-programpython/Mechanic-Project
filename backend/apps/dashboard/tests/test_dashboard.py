@@ -1,5 +1,6 @@
 """Painéis: números certos, acesso por perfil e número de consultas limitado."""
 
+from datetime import timedelta
 from decimal import Decimal
 
 import pytest
@@ -65,10 +66,31 @@ def test_admin_panel_numbers(workload):
 
 
 def test_reception_panel_numbers(workload):
-    data = stats(selectors.reception_panel())
-    assert data["quotes_rejected"] == 1
-    assert data["deliveries_today"] == 1
-    assert data["orders_ready"] == 1
+    panel = selectors.reception_panel()
+    data = stats(panel)
+    hints = {s["key"]: s["hint"] for s in panel["stats"]}
+    # Atendimentos: todas as OS menos a cancelada.
+    assert data["services_today"] == 4
+    assert hints["services_today"] == "Este mês: 4 · Total: 4"
+    assert data["orders_pending"] == 2
+    assert hints["orders_pending"] == "Prontos para entrega: 1 · Entregues hoje: 1"
+    assert data["quotes_pending"] == 2
+    assert hints["quotes_pending"] == "Este mês: aprovados 1 · rejeitados 1"
+
+
+def test_reception_counts_older_services_only_in_the_total(workload):
+    old = ServiceOrderFactory()
+    long_ago = timezone.now() - timedelta(days=400)
+    type(old).objects.filter(pk=old.pk).update(received_at=long_ago)
+    hints = {s["key"]: s["hint"] for s in selectors.reception_panel()["stats"]}
+    assert hints["services_today"] == "Este mês: 4 · Total: 5"
+
+
+def test_reception_services_chart_pairs_received_and_delivered(workload):
+    points = chart(selectors.reception_panel(), "services_by_month")["points"]
+    assert len(points) == 6
+    assert points[-1]["values"] == [4, 1]
+    assert points[0]["values"] == [0, 0]
 
 
 def test_mechanic_sees_only_own_work_without_duplicates(workload, mechanic_user):
@@ -78,10 +100,43 @@ def test_mechanic_sees_only_own_work_without_duplicates(workload, mechanic_user)
     assert data["quotes_pending"] == 1
 
 
+def chart(panel: dict, key: str) -> dict:
+    return next(c for c in panel["charts"] if c["key"] == key)
+
+
+def test_charts_cover_six_months_and_match_the_cards(workload):
+    panel = selectors.admin_panel()
+    amount = chart(panel, "delivered_total_by_month")["points"]
+    assert len(amount) == 6
+    assert amount[-1]["key"] == timezone.localdate().replace(day=1).isoformat()
+    assert amount[-1]["values"] == [Decimal("50000")]
+    assert amount[0]["values"] == [Decimal("0")]
+    assert chart(panel, "quotes_by_month")["points"][-1]["values"] == [1, 1]
+    by_status = chart(panel, "orders_by_status")["points"]
+    assert {p["key"]: p["values"][0] for p in by_status} == {
+        "ABERTA": 1,
+        "EM_EXECUCAO": 1,
+        "CONCLUIDA": 1,
+    }
+
+
+def test_reception_charts_do_not_expose_money(workload):
+    charts = selectors.reception_panel()["charts"]
+    assert charts
+    assert all(c["kind"] == "count" for c in charts)
+
+
+def test_mechanic_charts_only_count_own_orders_once(workload, mechanic_user):
+    panel = selectors.mechanic_panel(mechanic_user)
+    points = chart(panel, "orders_by_status")["points"]
+    assert [(p["key"], p["values"]) for p in points] == [("ABERTA", [1])]
+    assert all(p["values"] == [0] for p in chart(panel, "completed_by_month")["points"])
+
+
 def test_admin_panel_uses_few_queries(workload, django_assert_max_num_queries):
-    with django_assert_max_num_queries(5):
+    with django_assert_max_num_queries(8):
         selectors.admin_panel()
-    with django_assert_max_num_queries(3):
+    with django_assert_max_num_queries(7):
         selectors.reception_panel()
 
 

@@ -373,9 +373,10 @@ class QuoteViewSet(mixins.ListModelMixin, mixins.RetrieveModelMixin, ScopedViewS
 
     @extend_schema(
         tags=[TAG_QUOTES],
-        summary="Registar aprovação ou rejeição do cliente",
+        summary="Confirmar ou rejeitar o orçamento",
         description=(
-            "Permissão: quotes.decide. Regista canal e nome de quem decidiu (obrigatório). "
+            "Permissão: quotes.decide. Quem decide é a oficina, em rascunho ou enviado; `channel` "
+            "e `decided_by_name` são opcionais (por omissão, o utilizador). "
             "Aprovar copia as linhas para a OS (snapshot) e aprova-a. "
             "Rejeitar exige `reason`. Fora da validade: 409 QUOTE_EXPIRED."
         ),

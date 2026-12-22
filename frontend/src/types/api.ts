@@ -128,10 +128,21 @@ export interface PanelStat {
   hint?: string;
 }
 
+export interface PanelChart {
+  key: string;
+  title: string;
+  type: 'columns' | 'bars';
+  kind: 'count' | 'money';
+  series: { key: string; label: string }[];
+  /** `values` traz um valor por série, pela mesma ordem. */
+  points: { key: string; label: string; values: number[] }[];
+}
+
 export interface Panel {
   panel: PanelKind;
   title: string;
   stats: PanelStat[];
+  charts: PanelChart[];
 }
 
 

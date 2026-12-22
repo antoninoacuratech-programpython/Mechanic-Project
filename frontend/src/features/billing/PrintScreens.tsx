@@ -5,9 +5,10 @@ import { Text } from 'react-native-paper';
 
 import { Button } from '@/components/Button';
 import { FullScreenLoading } from '@/components/FullScreenLoading';
+import { NoAccess } from '@/components/NoAccess';
 import { QueryState } from '@/components/QueryState';
 import { useAuth } from '@/contexts/AuthContext';
-import { usePrinting } from '@/features/serviceOrders/ReceptionSheetScreen';
+import { PRINT_PAGE_ID, usePrinting } from '@/features/serviceOrders/ReceptionSheetScreen';
 import { colors, spacing } from '@/theme/tokens';
 import type { InvoiceDetail, Payment } from '@/types/api';
 import { formatDate, formatDateTime, formatKz, formatQty } from '@/utils/format';
@@ -17,12 +18,13 @@ import { useInvoice, usePayment } from './queries';
 const NOT_FISCAL = 'Documento interno, não fiscal. A factura é emitida no software de facturação certificado da oficina.';
 
 /** Moldura de impressão: fora da estrutura com menu, para sair limpa no papel. */
-function PrintFrame({ back, children }: { back: string; children: ReactNode }) {
+export function PrintFrame({ back, permission, children }: { back: string; permission: string; children: ReactNode }) {
   const router = useRouter();
-  const { status } = useAuth();
+  const { status, session } = useAuth();
   const printing = usePrinting();
   if (status === 'loading') return <FullScreenLoading />;
   if (status !== 'signedIn') return <Redirect href="/login" />;
+  if (!session?.permissions.includes(permission)) return <NoAccess />;
   return (
     <ScrollView style={styles.screen} contentContainerStyle={styles.content}>
       {!printing ? (
@@ -35,7 +37,9 @@ function PrintFrame({ back, children }: { back: string; children: ReactNode }) {
           </Button>
         </View>
       ) : null}
-      {children}
+      <View nativeID={PRINT_PAGE_ID} style={styles.page}>
+        {children}
+      </View>
     </ScrollView>
   );
 }
@@ -96,8 +100,8 @@ function InvoiceSheet({ invoice }: { invoice: InvoiceDetail }) {
       <Header invoice={invoice} title="Documento de cobrança" number={invoice.number} date={invoice.created_at} />
       {invoice.status === 'ANULADA' ? <Text style={styles.cancelled}>ANULADO: {invoice.cancel_reason}</Text> : null}
       <Customer invoice={invoice} />
-      <View style={styles.table}>
-        <View style={[styles.tr, styles.th]}>
+      <View role="table" style={styles.table}>
+        <View role="row" style={[styles.tr, styles.th]}>
           <Text style={[styles.cDesc, styles.thText]}>Descrição</Text>
           <Text style={[styles.cNum, styles.thText]}>Qtd.</Text>
           <Text style={[styles.cMoney, styles.thText]}>Preço</Text>
@@ -105,7 +109,7 @@ function InvoiceSheet({ invoice }: { invoice: InvoiceDetail }) {
           <Text style={[styles.cMoney, styles.thText]}>Total</Text>
         </View>
         {invoice.lines.map((line) => (
-          <View key={line.id} style={styles.tr}>
+          <View key={line.id} role="row" style={styles.tr}>
             <Text style={styles.cDesc}>
               {line.description}
               {Number(line.discount) ? ` (desconto ${formatKz(line.discount)})` : ''}
@@ -175,7 +179,7 @@ export function InvoicePrintScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const invoice = useInvoice(id ?? '');
   return (
-    <PrintFrame back="/caixa">
+    <PrintFrame back="/caixa" permission="billing.view">
       <QueryState query={invoice} loadingMessage="A preparar o documento…">
         {(data) => <InvoiceSheet invoice={data} />}
       </QueryState>
@@ -196,7 +200,7 @@ export function ReceiptPrintScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const payment = usePayment(id ?? '');
   return (
-    <PrintFrame back="/caixa">
+    <PrintFrame back="/caixa" permission="billing.view">
       <QueryState query={payment} loadingMessage="A preparar o recibo…">
         {(data) => <ReceiptWithInvoice payment={data} />}
       </QueryState>

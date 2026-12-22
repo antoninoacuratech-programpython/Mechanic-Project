@@ -210,13 +210,57 @@ def sent(as_role, parties):
     return quote
 
 
-def test_decision_requires_who_decided(as_role, sent):
-    response = as_role(Role.RECEPTIONIST).post(
-        quote_url(sent["id"], "decide"), {"approve": True, "channel": "TELEFONE"}, format="json"
-    )
+def test_workshop_confirms_a_draft_without_the_customer(as_role, parties):
+    """O cliente não tem acesso ao sistema: a oficina confirma e o valor entra na OS."""
+    client = as_role(Role.RECEPTIONIST)
+    order = client.post(ORDERS, {**parties, "mileage_in": 6000}, format="json").json()
+    quote = client.post(
+        QUOTES, {"service_order": order["id"], "items": [line()]}, format="json"
+    ).json()
 
-    assert response.status_code == 400
-    assert "decided_by_name" in response.json()["error"]["fields"]
+    confirmed = client.post(quote_url(quote["id"], "decide"), {"approve": True}, format="json")
+    detail = client.get(order_url(order["id"])).json()
+
+    assert confirmed.status_code == 200, confirmed.json()
+    assert confirmed.json()["status"] == "APROVADO"
+    assert confirmed.json()["decided_by_name"]  # quem confirmou na oficina
+    assert detail["status"] == OrderStatus.APROVADA
+    assert detail["total"] == confirmed.json()["total"] != "0.00"
+
+
+def test_confirming_additional_work_does_not_stop_the_order(as_role, parties):
+    client = as_role(Role.RECEPTIONIST)
+    order = client.post(ORDERS, {**parties, "mileage_in": 6000}, format="json").json()
+    ServiceOrder.objects.filter(pk=order["id"]).update(status=OrderStatus.EM_EXECUCAO)
+    quote = client.post(
+        QUOTES, {"service_order": order["id"], "items": [line()]}, format="json"
+    ).json()
+    client.post(quote_url(quote["id"], "decide"), {"approve": True}, format="json")
+
+    saved = ServiceOrder.objects.get(pk=order["id"])
+    assert saved.status == OrderStatus.EM_EXECUCAO
+    assert saved.items.count() == 1
+
+
+def test_confirming_a_draft_keeps_the_guards(as_role, parties, quote):
+    client = as_role(Role.RECEPTIONIST)
+    empty = client.post(QUOTES, {**parties, "items": []}, format="json").json()
+
+    def decide(quote_id, role=Role.RECEPTIONIST):
+        return as_role(role).post(quote_url(quote_id, "decide"), {"approve": True}, format="json")
+
+    assert code(decide(empty["id"])) == "QUOTE_EMPTY"
+    assert code(decide(quote["id"])) == "DISCOUNT_APPROVAL_REQUIRED"  # 10 % > limite de 5 %
+    assert decide(quote["id"], Role.MECHANIC).status_code == 403
+
+
+def test_draft_can_be_rejected_with_a_reason(as_role, parties):
+    client = as_role(Role.RECEPTIONIST)
+    quote = client.post(QUOTES, {**parties, "items": [line()]}, format="json").json()
+    rejected = client.post(
+        quote_url(quote["id"], "decide"), {"approve": False, "reason": "Desistiu"}, format="json"
+    )
+    assert rejected.json()["status"] == "REJEITADO"
 
 
 def test_decision_proof_is_stored_once_after_the_decision(as_role, sent):

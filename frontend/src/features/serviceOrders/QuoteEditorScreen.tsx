@@ -2,10 +2,11 @@ import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useQueryClient } from '@tanstack/react-query';
 import { useEffect, useState } from 'react';
 import { StyleSheet, View } from 'react-native';
-import { Card, Chip, Dialog, IconButton, Portal, SegmentedButtons, Text, TextInput } from 'react-native-paper';
+import { Card, Chip, Dialog, Portal, Text, TextInput } from 'react-native-paper';
 
 import { Button } from '@/components/Button';
 
+import { IconButton } from '@/components/IconButton';
 import { PageHeader } from '@/components/PageHeader';
 import { QueryState } from '@/components/QueryState';
 import { Screen } from '@/components/Screen';
@@ -15,7 +16,7 @@ import { useFeedback } from '@/contexts/FeedbackContext';
 import { useDebounced } from '@/hooks/useDebounced';
 import { ApiError, getErrorMessage, isTransientError } from '@/services/api/errors';
 import { colors, radius, spacing, statusColors, type StatusTone } from '@/theme/tokens';
-import type { DecisionChannel, ItemType, LineInput, QuoteDetail, QuoteStatus } from '@/types/api';
+import type { ItemType, LineInput, QuoteDetail, QuoteStatus } from '@/types/api';
 import { useParts } from '@/features/inventory/queries';
 import { formatDate, formatKz, formatQty } from '@/utils/format';
 
@@ -26,7 +27,6 @@ import {
   useCreateOrderFromQuote,
   useDecideQuote,
   useQuote,
-  useSendQuote,
   useUpdateQuote,
 } from './queries';
 
@@ -42,13 +42,6 @@ const TYPES: { value: ItemType; label: string }[] = [
   { value: 'LABOUR', label: 'Mão-de-obra' },
   { value: 'PART', label: 'Peça' },
   { value: 'OTHER', label: 'Outro' },
-];
-
-const CHANNELS: { value: DecisionChannel; label: string }[] = [
-  { value: 'PRESENCIAL', label: 'Presencial' },
-  { value: 'TELEFONE', label: 'Telefone' },
-  { value: 'WHATSAPP', label: 'WhatsApp' },
-  { value: 'EMAIL', label: 'E-mail' },
 ];
 
 type DraftLine = Required<Pick<LineInput, 'item_type' | 'description' | 'quantity' | 'unit_price' | 'discount'>> & {
@@ -146,30 +139,28 @@ function PartPicker({ onPick }: { onPick: (line: DraftLine) => void }) {
   );
 }
 
-function DecisionDialog({ quote, onDismiss }: { quote: QuoteDetail | null; onDismiss: () => void }) {
+/** A oficina confirma (o valor entra na OS) ou rejeita, com motivo. */
+function DecisionDialog({ quote, action, onDismiss }: { quote: QuoteDetail; action: 'confirm' | 'reject' | null; onDismiss: () => void }) {
   const decide = useDecideQuote();
+  const router = useRouter();
   const { notify } = useFeedback();
-  const [approve, setApprove] = useState(true);
-  const [channel, setChannel] = useState<DecisionChannel>('PRESENCIAL');
-  const [name, setName] = useState('');
   const [reason, setReason] = useState('');
   const [error, setError] = useState<string | null>(null);
+  const reject = action === 'reject';
 
   useEffect(() => {
-    setApprove(true);
-    setChannel('PRESENCIAL');
-    setName(quote?.customer.name ?? '');
     setReason('');
     setError(null);
-  }, [quote]);
+  }, [action]);
 
   const submit = async () => {
-    if (!quote) return;
     setError(null);
     try {
-      await decide.mutateAsync({ id: quote.id, input: { approve, channel, decided_by_name: name, reason } });
-      notify(approve ? 'Orçamento aprovado.' : 'Orçamento rejeitado.');
+      await decide.mutateAsync({ id: quote.id, input: reject ? { approve: false, reason } : { approve: true } });
+      notify(reject ? 'Orçamento rejeitado.' : 'Orçamento confirmado.');
       onDismiss();
+      // Na OS aparece logo o próximo passo.
+      if (!reject && quote.service_order) router.push(`/orders/${quote.service_order}`);
     } catch (err) {
       setError(getErrorMessage(err));
     }
@@ -177,36 +168,25 @@ function DecisionDialog({ quote, onDismiss }: { quote: QuoteDetail | null; onDis
 
   return (
     <Portal>
-      <Dialog visible={quote !== null} onDismiss={onDismiss} style={styles.dialog}>
-        <Dialog.Title>Decisão do cliente</Dialog.Title>
+      <Dialog visible={action !== null} onDismiss={onDismiss} style={styles.dialog}>
+        <Dialog.Title>{reject ? 'Rejeitar orçamento' : 'Confirmar orçamento'}</Dialog.Title>
         <Dialog.Content style={styles.dialogContent}>
           <Text style={styles.muted}>
-            {quote?.number} · total {quote ? formatKz(quote.total) : ''}
+            {quote.number} · total {formatKz(quote.total)}
           </Text>
-          <SegmentedButtons
-            value={approve ? 'yes' : 'no'}
-            onValueChange={(v) => setApprove(v === 'yes')}
-            buttons={[
-              { value: 'yes', label: 'Aprovou', icon: 'check' },
-              { value: 'no', label: 'Rejeitou', icon: 'close' },
-            ]}
-          />
-          <Text variant="labelLarge">Como foi comunicada</Text>
-          <View style={styles.chips}>
-            {CHANNELS.map((c) => (
-              <Chip key={c.value} compact selected={channel === c.value} showSelectedOverlay onPress={() => setChannel(c.value)}>
-                {c.label}
-              </Chip>
-            ))}
-          </View>
-          <TextInput dense mode="outlined" label="Nome de quem decidiu *" value={name} onChangeText={setName} />
-          {!approve ? <TextInput dense mode="outlined" label="Motivo da rejeição" value={reason} onChangeText={setReason} /> : null}
+          {reject ? (
+            <TextInput dense mode="outlined" label="Motivo da rejeição *" value={reason} onChangeText={setReason} />
+          ) : (
+            <Text>
+              {quote.service_order ? `O valor entra na ${quote.service_order_number}. ` : ''}Depois de confirmado, o orçamento já não se altera.
+            </Text>
+          )}
           {error ? <Text style={styles.error}>{error}</Text> : null}
         </Dialog.Content>
         <Dialog.Actions>
           <Button onPress={onDismiss}>Cancelar</Button>
-          <Button mode="contained" loading={decide.isPending} disabled={decide.isPending || !name.trim() || (!approve && !reason.trim())} onPress={() => void submit()}>
-            Registar
+          <Button mode="contained" loading={decide.isPending} disabled={decide.isPending || (reject && !reason.trim())} onPress={() => void submit()}>
+            {reject ? 'Rejeitar' : 'Confirmar'}
           </Button>
         </Dialog.Actions>
       </Dialog>
@@ -220,16 +200,16 @@ function QuoteEditor({ quote }: { quote: QuoteDetail }) {
   const canDecide = usePermission('quotes.decide');
   const canOpenOrder = usePermission('service_orders.manage');
   const canSeeStock = usePermission('inventory.view');
-  const editable = canManage && (quote.status === 'RASCUNHO' || quote.status === 'ENVIADO');
+  const pending = quote.status === 'RASCUNHO' || quote.status === 'ENVIADO';
+  const editable = canManage && pending;
   const update = useUpdateQuote();
-  const send = useSendQuote();
   const createOrder = useCreateOrderFromQuote();
   const queryClient = useQueryClient();
   const { notify } = useFeedback();
   const [lines, setLines] = useState<DraftLine[]>(() => toDraft(quote));
   const [notes, setNotes] = useState(quote.notes);
   const [dirty, setDirty] = useState(false);
-  const [deciding, setDeciding] = useState<QuoteDetail | null>(null);
+  const [deciding, setDeciding] = useState<'confirm' | 'reject' | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [mileage, setMileage] = useState('');
   const [askMileage, setAskMileage] = useState(false);
@@ -265,7 +245,7 @@ function QuoteEditor({ quote }: { quote: QuoteDetail }) {
           })),
         },
       });
-      notify(quote.status === 'ENVIADO' ? 'Nova revisão guardada (volta a rascunho).' : 'Orçamento guardado.');
+      notify('Orçamento guardado.');
       return true;
     } catch (err) {
       setError(getErrorMessage(err));
@@ -273,14 +253,10 @@ function QuoteEditor({ quote }: { quote: QuoteDetail }) {
     }
   };
 
-  const doSend = async () => {
+  // Guarda primeiro: confirma-se sempre o que está no ecrã.
+  const confirm = async () => {
     if (dirty && !(await save())) return;
-    try {
-      await send.mutateAsync(quote.id);
-      notify('Orçamento enviado ao cliente.');
-    } catch (err) {
-      setError(getErrorMessage(err));
-    }
+    setDeciding('confirm');
   };
 
   const openOrder = async () => {
@@ -323,8 +299,8 @@ function QuoteEditor({ quote }: { quote: QuoteDetail }) {
             </Text>
             {quote.decided_at ? (
               <Text style={styles.muted}>
-                {quote.status === 'APROVADO' ? 'Aprovado' : 'Rejeitado'} em {formatDate(quote.decided_at)} ·{' '}
-                {quote.decision_channel_label}
+                {quote.status === 'APROVADO' ? 'Aprovado' : 'Rejeitado'} em {formatDate(quote.decided_at)}
+                {quote.decision_channel_label ? ` · ${quote.decision_channel_label}` : ''}
                 {quote.decided_by_name ? ` · ${quote.decided_by_name}` : ''}
                 {quote.rejection_reason ? ` · ${quote.rejection_reason}` : ''}
               </Text>
@@ -347,14 +323,14 @@ function QuoteEditor({ quote }: { quote: QuoteDetail }) {
               Guardar
             </Button>
           ) : null}
-          {canManage && quote.status === 'RASCUNHO' ? (
-            <Button mode="contained" icon="send-outline" loading={send.isPending} onPress={() => void doSend()}>
-              Enviar ao cliente
+          {canDecide && pending ? (
+            <Button icon="close" onPress={() => setDeciding('reject')}>
+              Rejeitar
             </Button>
           ) : null}
-          {canDecide && quote.status === 'ENVIADO' ? (
-            <Button mode="contained" icon="account-check-outline" onPress={() => setDeciding(quote)}>
-              Registar decisão
+          {canDecide && pending ? (
+            <Button mode="contained" icon="check" disabled={lines.length === 0 || update.isPending} onPress={() => void confirm()}>
+              Confirmar orçamento
             </Button>
           ) : null}
           {canOpenOrder && quote.status === 'APROVADO' && !quote.service_order ? (
@@ -385,9 +361,6 @@ function QuoteEditor({ quote }: { quote: QuoteDetail }) {
         <Card mode="outlined" style={styles.card}>
           <Card.Content style={styles.section}>
             <Text style={styles.sectionTitle}>Linhas</Text>
-            {quote.status === 'ENVIADO' ? (
-              <Text style={styles.hint}>Alterar um orçamento já enviado cria uma nova revisão, que terá de ser enviada de novo.</Text>
-            ) : null}
             {lines.map((line, index) => (
               <View key={index} style={styles.lineRow}>
                 <View style={styles.lineType}>
@@ -424,14 +397,21 @@ function QuoteEditor({ quote }: { quote: QuoteDetail }) {
 
       <Card mode="outlined" style={styles.card}>
         <Card.Content style={styles.section}>
-          <Text style={styles.sectionTitle}>{editable ? 'Valores guardados' : 'Linhas'}</Text>
+          <View style={styles.sectionHeader}>
+            <Text style={styles.sectionTitle}>{editable ? 'Valores guardados' : 'Linhas'}</Text>
+            {/* Imprime o que está no servidor: com alterações por guardar sairia desactualizado. */}
+            <Button mode="outlined" icon="printer" disabled={dirty || quote.items.length === 0} onPress={() => router.push(`/orcamento/${quote.id}`)}>
+              Imprimir
+            </Button>
+          </View>
+          {dirty ? <Text style={styles.hint}>Guarde as alterações para poder imprimir.</Text> : null}
           <LinesTable lines={quote.items} totals={quote} />
           {!editable && quote.notes ? <Text style={styles.muted}>Notas: {quote.notes}</Text> : null}
           <Text style={styles.fiscal}>Documento interno, não fiscal. A factura é emitida no software de facturação certificado da oficina.</Text>
         </Card.Content>
       </Card>
 
-      <DecisionDialog quote={deciding} onDismiss={() => setDeciding(null)} />
+      <DecisionDialog quote={quote} action={deciding} onDismiss={() => setDeciding(null)} />
     </View>
   );
 }
@@ -444,7 +424,7 @@ export function QuoteEditorScreen() {
     <Screen>
       <PageHeader
         title="Orçamento"
-        subtitle="Linhas, totais e decisão do cliente."
+        subtitle="Linhas, totais e confirmação."
         actions={
           <Button icon="arrow-left" onPress={() => router.push('/quotes')}>
             Orçamentos
@@ -468,6 +448,7 @@ const styles = StyleSheet.create({
   total: { fontSize: 24, fontWeight: '700', color: colors.navy900, fontVariant: ['tabular-nums'] },
   actions: { flexWrap: 'wrap', gap: spacing.sm, paddingHorizontal: spacing.md, paddingBottom: spacing.md },
   section: { gap: spacing.md },
+  sectionHeader: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: spacing.sm },
   sectionTitle: { fontSize: 16, fontWeight: '600', color: colors.navy900 },
   muted: { color: colors.textMuted },
   hint: { color: statusColors.warning.text },

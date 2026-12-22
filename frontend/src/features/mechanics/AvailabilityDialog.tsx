@@ -1,9 +1,10 @@
 import { useEffect, useState } from 'react';
 import { ScrollView, StyleSheet, View } from 'react-native';
-import { Dialog, IconButton, Portal, SegmentedButtons, Text, TextInput } from 'react-native-paper';
+import { Dialog, Portal, SegmentedButtons, Text, TextInput } from 'react-native-paper';
 
 import { Button } from '@/components/Button';
 
+import { IconButton } from '@/components/IconButton';
 import { QueryState } from '@/components/QueryState';
 import { usePermission } from '@/contexts/AuthContext';
 import { useFeedback } from '@/contexts/FeedbackContext';

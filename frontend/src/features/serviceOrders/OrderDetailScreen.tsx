@@ -1,10 +1,11 @@
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useState } from 'react';
 import { StyleSheet, View } from 'react-native';
-import { Card, Chip, Dialog, IconButton, Portal, Text, TextInput } from 'react-native-paper';
+import { Card, Chip, Dialog, Portal, Text, TextInput } from 'react-native-paper';
 
 import { Button } from '@/components/Button';
 
+import { IconButton } from '@/components/IconButton';
 import { PageHeader } from '@/components/PageHeader';
 import { QueryState } from '@/components/QueryState';
 import { Screen } from '@/components/Screen';
@@ -16,6 +17,8 @@ import { getErrorMessage } from '@/services/api/errors';
 import { colors, radius, spacing, statusColors, type StatusTone } from '@/theme/tokens';
 import type { OrderStatus, OrderTask, ServiceOrderDetail, TaskStatus } from '@/types/api';
 import { formatDate, formatKz } from '@/utils/format';
+import { nextStep } from '@/utils/nextStep';
+import { orderHeadline } from '@/utils/orderTotal';
 
 import { LinesTable } from './LinesTable';
 import { OrderPartsSection } from './OrderPartsSection';
@@ -23,6 +26,7 @@ import { OrderPartRequests } from './PartRequests';
 import { ReceptionSection } from './ReceptionSection';
 import { QualitySection } from './QualitySection';
 import { InvoiceSection } from '@/features/billing/InvoiceSection';
+import { useInvoices } from '@/features/billing/queries';
 import { ORDER_TONE, PRIORITY_TONE } from './OrdersScreen';
 import {
   useCreateQuote,
@@ -279,8 +283,14 @@ function OrderView({ order }: { order: ServiceOrderDetail }) {
     return !code || permissions.includes(code);
   });
   const pendingQuote = order.quotes.find((q) => q.status === 'RASCUNHO' || q.status === 'ENVIADO');
+  const headline = orderHeadline(order);
   const closed = ['CONCLUIDA', 'ENTREGUE', 'CANCELADA'].includes(order.status);
   const beforeApproval = ['ABERTA', 'EM_DIAGNOSTICO', 'AGUARDANDO_APROVACAO'].includes(order.status);
+
+  // A mesma consulta da secção Cobrança (partilham a cache).
+  const canSeeBilling = usePermission('billing.view');
+  const invoices = useInvoices({ service_order: order.id }, canSeeBilling && order.status === 'CONCLUIDA');
+  const step = nextStep(order, invoices.data ? (invoices.data.results.find((i) => i.status !== 'ANULADA') ?? null) : undefined);
 
   const newQuote = async () => {
     try {
@@ -318,7 +328,8 @@ function OrderView({ order }: { order: ServiceOrderDetail }) {
               <StatusChip label={order.status_label} tone={ORDER_TONE[order.status]} />
               {order.priority !== 'NORMAL' ? <StatusChip label={order.priority_label} tone={PRIORITY_TONE[order.priority]} /> : null}
             </View>
-            <Text style={styles.total}>{formatKz(order.total)}</Text>
+            <Text style={styles.total}>{formatKz(headline.value)}</Text>
+            {headline.pending ? <Text style={styles.muted}>por confirmar</Text> : null}
           </View>
         </Card.Content>
         <Card.Actions style={styles.actions}>
@@ -365,12 +376,13 @@ function OrderView({ order }: { order: ServiceOrderDetail }) {
         </View>
       ) : null}
 
-      {order.status === 'AGUARDANDO_APROVACAO' && pendingQuote ? (
-        <View style={styles.banner}>
-          <Text style={styles.bannerText}>
-            A aguardar a decisão do cliente sobre o orçamento {pendingQuote.number} ({formatKz(pendingQuote.total)}).
-          </Text>
-          {canSeeQuotes ? (
+      {step ? (
+        <View style={styles.step}>
+          <View style={styles.grow}>
+            <Text style={styles.stepLabel}>Próximo passo · {step.who}</Text>
+            <Text style={styles.stepText}>{step.text}</Text>
+          </View>
+          {canSeeQuotes && beforeApproval && pendingQuote ? (
             <Button compact onPress={() => router.push(`/quotes/${pendingQuote.id}`)}>
               Abrir orçamento
             </Button>
@@ -387,7 +399,7 @@ function OrderView({ order }: { order: ServiceOrderDetail }) {
             <Card.Content style={styles.section}>
               <Text style={styles.sectionTitle}>Trabalhos aprovados</Text>
               {order.items.length === 0 ? (
-                <Text style={styles.muted}>Ainda sem trabalhos aprovados. Crie um orçamento e registe a aprovação do cliente.</Text>
+                <Text style={styles.muted}>Ainda sem trabalhos aprovados. Crie um orçamento e confirme-o.</Text>
               ) : (
                 <LinesTable lines={order.items} totals={order} />
               )}
@@ -545,6 +557,9 @@ const styles = StyleSheet.create({
   total: { fontSize: 24, fontWeight: '700', color: colors.navy900, fontVariant: ['tabular-nums'] },
   actions: { flexWrap: 'wrap', gap: spacing.sm, paddingHorizontal: spacing.md, paddingBottom: spacing.md },
   banner: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: spacing.sm, backgroundColor: statusColors.warning.background, padding: spacing.md, borderRadius: radius.sm },
+  step: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: spacing.sm, backgroundColor: statusColors.info.background, padding: spacing.md, borderRadius: radius.sm },
+  stepLabel: { color: statusColors.info.text, fontSize: 12 },
+  stepText: { color: statusColors.info.text, fontSize: 16, fontWeight: '600' },
   bannerText: { color: statusColors.warning.text, flex: 1, minWidth: 220 },
   columns: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.md, alignItems: 'flex-start' },
   mainColumn: { flexGrow: 2, flexBasis: 520, gap: spacing.md },

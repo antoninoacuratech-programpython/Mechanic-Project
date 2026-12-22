@@ -37,7 +37,31 @@ class StatSerializer(serializers.Serializer):
     hint = serializers.CharField(required=False, allow_blank=True)
 
 
+class ChartSeriesSerializer(serializers.Serializer):
+    key = serializers.CharField(help_text="Identificador estável da série.")
+    label = serializers.CharField()
+
+
+class ChartPointSerializer(serializers.Serializer):
+    key = serializers.CharField(help_text="Mês (AAAA-MM-DD) ou estado.")
+    label = serializers.CharField()
+    values = serializers.ListField(
+        child=serializers.DecimalField(max_digits=14, decimal_places=2, coerce_to_string=False),
+        help_text="Um valor por série, pela mesma ordem.",
+    )
+
+
+class ChartSerializer(serializers.Serializer):
+    key = serializers.CharField(help_text="Identificador estável do gráfico.")
+    title = serializers.CharField()
+    type = serializers.ChoiceField(choices=["columns", "bars"])
+    kind = serializers.ChoiceField(choices=["count", "money"])
+    series = ChartSeriesSerializer(many=True)
+    points = ChartPointSerializer(many=True)
+
+
 class PanelSerializer(serializers.Serializer):
     panel = serializers.ChoiceField(choices=["admin", "reception", "mechanic"])
     title = serializers.CharField()
     stats = StatSerializer(many=True)
+    charts = ChartSerializer(many=True)

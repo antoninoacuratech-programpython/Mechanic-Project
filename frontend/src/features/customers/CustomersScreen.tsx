@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { ScrollView, StyleSheet, View } from 'react-native';
-import { Dialog, IconButton, Portal, Searchbar, Text, TextInput } from 'react-native-paper';
+import { Dialog, Portal, Searchbar, Text, TextInput } from 'react-native-paper';
 
 import { Button } from '@/components/Button';
 
@@ -8,6 +8,7 @@ import { type ActiveFilter, ActiveFilterButtons, activeParam } from '@/component
 import { ConfirmDialog } from '@/components/ConfirmDialog';
 import { Cell, DataTable } from '@/components/DataTable';
 import { EmptyState } from '@/components/EmptyState';
+import { IconButton } from '@/components/IconButton';
 import { PageHeader } from '@/components/PageHeader';
 import { QueryState } from '@/components/QueryState';
 import { Screen } from '@/components/Screen';

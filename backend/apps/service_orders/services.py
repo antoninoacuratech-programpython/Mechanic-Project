@@ -720,15 +720,19 @@ def _expire_if_overdue(quote: Quote) -> None:
         )
 
 
-@transaction.atomic
-def send_quote(*, quote: Quote, actor=None, request=None) -> Quote:
-    if quote.status != QuoteStatus.RASCUNHO:
-        raise DomainError("Só se enviam orçamentos em rascunho.", code="INVALID_TRANSITION")
+def _ensure_ready_quote(quote: Quote, actor) -> None:
     if not quote.items.exists():
         raise DomainError("O orçamento não tem linhas.", code="QUOTE_EMPTY")
     _ensure_discount_allowed(quote, actor)
     if quote.valid_until < timezone.localdate():
         raise _field_error("valid_until", "A validade já passou.")
+
+
+@transaction.atomic
+def send_quote(*, quote: Quote, actor=None, request=None) -> Quote:
+    if quote.status != QuoteStatus.RASCUNHO:
+        raise DomainError("Só se enviam orçamentos em rascunho.", code="INVALID_TRANSITION")
+    _ensure_ready_quote(quote, actor)
     quote.status = QuoteStatus.ENVIADO
     quote.sent_at = timezone.now()
     quote.save(update_fields=["status", "sent_at", "updated_at"])
@@ -752,21 +756,28 @@ def decide_quote(
     *,
     quote: Quote,
     approve: bool,
-    channel: str,
+    channel: str = "",
     decided_by_name: str = "",
     reason: str = "",
     actor=None,
     request=None,
 ) -> Quote:
-    """Regista a decisão do cliente: quem, quando e por que canal."""
-    if quote.status != QuoteStatus.ENVIADO:
-        raise DomainError("Só se decidem orçamentos enviados.", code="INVALID_TRANSITION")
-    # Fora da transacção: a marcação "Expirado" tem de ficar gravada mesmo com o erro.
-    _expire_if_overdue(quote)
+    """A oficina confirma ou rejeita o orçamento; o cliente não tem acesso ao sistema.
+
+    Aceita rascunhos: não é preciso enviar primeiro. Sem `decided_by_name`, fica
+    registado quem confirmou na oficina."""
+    if quote.status not in (QuoteStatus.RASCUNHO, QuoteStatus.ENVIADO):
+        raise DomainError("Este orçamento já foi decidido.", code="INVALID_TRANSITION")
+    if quote.status == QuoteStatus.ENVIADO:
+        # Fora da transacção: a marcação "Expirado" tem de ficar gravada mesmo com o erro.
+        _expire_if_overdue(quote)
+    elif approve:
+        # As mesmas condições que o envio exige.
+        _ensure_ready_quote(quote, actor)
     if not approve and not reason.strip():
         raise _field_error("reason", "Indique o motivo da rejeição.")
-    if not decided_by_name.strip():
-        raise _field_error("decided_by_name", "Indique quem decidiu (cliente ou representante).")
+    if not decided_by_name.strip() and actor is not None:
+        decided_by_name = actor.full_name
     with transaction.atomic():
         return _record_decision(
             quote=quote,
@@ -792,14 +803,16 @@ def _record_decision(*, quote, approve, channel, decided_by_name, reason, actor,
     if order is not None and order.status not in CLOSED_ORDER:
         if approve:
             _copy_quote_items(quote, order)
-            if order.status == OrderStatus.AGUARDANDO_APROVACAO:
+            # Com trabalho já em curso, as linhas somam-se sem parar a execução.
+            if order.status in EXCEPTIONAL_START_FROM:
                 channel_label = quote.get_decision_channel_display()
                 _set_status(
                     order,
                     OrderStatus.APROVADA,
                     actor=actor,
                     request=request,
-                    reason=f"Orçamento {quote.number} aprovado ({channel_label})",
+                    reason=f"Orçamento {quote.number} aprovado"
+                    + (f" ({channel_label})" if channel_label else ""),
                 )
         elif order.status == OrderStatus.AGUARDANDO_APROVACAO and order.items.exists():
             # Trabalho adicional rejeitado: a OS continua com o que já estava aprovado.

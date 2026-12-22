@@ -237,6 +237,7 @@ SPECTACULAR_SETTINGS = {
         "ServiceOrderStatusEnum": "apps.service_orders.models.OrderStatus",
         "TaskStatusEnum": "apps.service_orders.models.TaskStatus",
         "PriorityEnum": "apps.service_orders.models.Priority",
+        "PanelValueKindEnum": ["count", "money"],
         "ItemTypeEnum": "apps.service_orders.models.ItemType",
         "DecisionChannelEnum": "apps.service_orders.models.DecisionChannel",
         "MovementTypeEnum": "apps.inventory.models.MovementType",

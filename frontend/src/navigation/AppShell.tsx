@@ -1,6 +1,6 @@
 /**
  * Estrutura da aplicação autenticada — SysMach:
- * - ≥ 1200 px: sidebar grafite de 280 px (logo, utilizador, menu por grupos, plano);
+ * - ≥ 1200 px: sidebar grafite de 232 px (logo, utilizador, menu por grupos);
  * - 1024–1199 px: sidebar recolhida de 80 px (só ícones);
  * - < 1024 px: barra superior grafite com menu deslizante.
  * Os itens visíveis dependem das permissões da sessão (só experiência:
@@ -10,10 +10,11 @@ import FontAwesome6 from '@expo/vector-icons/FontAwesome6';
 import { type Href, usePathname, useRouter } from 'expo-router';
 import { type ReactNode, useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, useWindowDimensions, View } from 'react-native';
-import { IconButton, Text } from 'react-native-paper';
+import { Text } from 'react-native-paper';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { BrandLogo } from '@/components/BrandLogo';
+import { IconButton } from '@/components/IconButton';
 import { useAuth } from '@/contexts/AuthContext';
 import { fontFamily } from '@/theme/fonts';
 import { faName } from '@/theme/icons';
@@ -39,7 +40,12 @@ interface AppShellProps {
 }
 
 function NavIcon({ name, color }: { name: string; color: string }) {
-  return <FontAwesome6 name={faName(name) ?? 'circle'} size={16} color={color} solid />;
+  // Caixa de largura fixa: os ícones têm larguras diferentes e desalinhavam os textos.
+  return (
+    <View style={styles.itemIcon}>
+      <FontAwesome6 name={faName(name) ?? 'circle'} size={15} color={color} solid />
+    </View>
+  );
 }
 
 function NavList({ items, collapsed, onNavigate }: { items: NavItem[]; collapsed?: boolean; onNavigate?: () => void }) {
@@ -67,6 +73,8 @@ function NavList({ items, collapsed, onNavigate }: { items: NavItem[]; collapsed
                   }}
                   style={(state) => [
                     styles.item,
+                    // No menu deslizante mantém-se a altura para toque.
+                    onNavigate && styles.itemTouch,
                     collapsed && styles.itemCollapsed,
                     // `hovered` só existe na Web (react-native-web).
                     (active || (state as { hovered?: boolean }).hovered) && styles.itemActive,
@@ -98,19 +106,19 @@ function UserBlock({ context, collapsed }: { context: string; collapsed?: boolea
         accessibilityRole="link"
         accessibilityLabel="A minha conta"
         onPress={() => router.navigate('/account')}
-        style={[styles.avatar, collapsed && styles.avatarSmall]}
+        style={styles.avatar}
       >
-        <FontAwesome6 name="user" size={collapsed ? 18 : 28} color={colors.white} solid />
+        <FontAwesome6 name="user" size={16} color={colors.white} solid />
       </Pressable>
       {collapsed ? null : (
-        <>
+        <View style={styles.userText}>
           <Text style={styles.hello} numberOfLines={1}>
-            Olá, {firstName}!
+            {firstName}
           </Text>
           <Text style={styles.role} numberOfLines={2}>
             {context}
           </Text>
-        </>
+        </View>
       )}
       <IconButton
         icon="logout"
@@ -138,10 +146,10 @@ export function AppShell({ items, context, children }: AppShellProps) {
         >
           <ScrollView contentContainerStyle={styles.sidebarScroll}>
             <View style={[styles.logo, collapsed && styles.logoCollapsed]}>
-              {collapsed ? <BrandLogo slogan={false} size={36} onDark iconOnly /> : <BrandLogo />}
+              {collapsed ? <BrandLogo slogan={false} size={36} onDark iconOnly /> : <BrandLogo size={34} />}
             </View>
             <UserBlock context={context} collapsed={collapsed} />
-            <View style={[styles.divider, collapsed && styles.dividerCollapsed]} />
+            <View style={styles.divider} />
             <NavList items={items} collapsed={collapsed} />
           </ScrollView>
         </SafeAreaView>
@@ -179,57 +187,62 @@ const styles = StyleSheet.create({
   root: { flex: 1, flexDirection: 'row', backgroundColor: colors.background },
   sidebar: { backgroundColor: colors.navy900 },
   sidebarScroll: { flexGrow: 1, paddingBottom: spacing.xl },
-  logo: { height: layout.topbarHeight, justifyContent: 'center', paddingHorizontal: 36 },
+  logo: { height: 68, justifyContent: 'center', paddingHorizontal: spacing.lg },
   logoCollapsed: { paddingHorizontal: 0, alignItems: 'center' },
   main: { flex: 1 },
 
-  user: { alignItems: 'center', paddingTop: spacing.sm, paddingBottom: spacing.lg, paddingHorizontal: spacing.lg },
-  userCollapsed: { paddingHorizontal: 0 },
+  user: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    paddingBottom: spacing.md,
+    paddingLeft: spacing.lg,
+    paddingRight: spacing.sm,
+  },
+  userCollapsed: { flexDirection: 'column', gap: spacing.xs, paddingLeft: 0, paddingRight: 0 },
+  userText: { flex: 1, minWidth: 0 },
   avatar: {
-    width: 64,
-    height: 64,
-    borderRadius: 32,
+    width: 36,
+    height: 36,
+    borderRadius: 18,
     backgroundColor: colors.orange500,
     alignItems: 'center',
     justifyContent: 'center',
-    marginBottom: spacing.sm,
   },
-  avatarSmall: { width: 40, height: 40, borderRadius: 20 },
-  hello: { color: colors.white, fontSize: 17, fontFamily: fontFamily(500), fontWeight: '500' },
+  hello: { color: colors.white, fontSize: 14, fontFamily: fontFamily(500), fontWeight: '500' },
   role: {
     color: colors.orange500,
     fontSize: 9,
-    letterSpacing: 1.2,
+    letterSpacing: 1,
     textTransform: 'uppercase',
-    textAlign: 'center',
     fontFamily: fontFamily(600),
     fontWeight: '600',
-    marginTop: 2,
   },
-  logout: { margin: 0, marginTop: spacing.xs, opacity: 0.75 },
-  divider: { height: 1, backgroundColor: 'rgba(255,255,255,0.25)', marginHorizontal: 36, marginBottom: spacing.md },
-  dividerCollapsed: { marginHorizontal: spacing.lg },
+  logout: { margin: 0, opacity: 0.75 },
+  divider: { height: 1, backgroundColor: 'rgba(255,255,255,0.25)', marginHorizontal: spacing.lg, marginBottom: spacing.sm },
 
-  nav: { paddingHorizontal: spacing.xl, gap: spacing.md, flexGrow: 1 },
-  group: { gap: 2 },
+  nav: { paddingHorizontal: spacing.sm, gap: spacing.sm, flexGrow: 1 },
+  group: { gap: 1 },
   groupLabel: {
     color: 'rgba(255,255,255,0.45)',
     fontSize: 10,
     letterSpacing: 2,
     textTransform: 'uppercase',
-    paddingHorizontal: spacing.lg,
-    paddingVertical: spacing.sm,
+    paddingHorizontal: spacing.sm,
+    paddingVertical: spacing.xs,
     fontFamily: fontFamily(500),
   },
   groupDivider: { height: 1, backgroundColor: 'rgba(255,255,255,0.12)', marginVertical: spacing.sm },
   item: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 14,
-    paddingVertical: 9,
-    paddingHorizontal: spacing.lg,
-    borderRadius: radius.lg,
+    gap: 10,
+    paddingVertical: 6,
+    paddingHorizontal: spacing.sm,
+    borderRadius: radius.md,
   },
+  itemTouch: { minHeight: 44 },
+  itemIcon: { width: 20, alignItems: 'center' },
   itemCollapsed: { justifyContent: 'center', paddingHorizontal: 0 },
   itemActive: { backgroundColor: colors.navy700 },
   itemLabel: { color: colors.white, fontSize: 14, fontFamily: fontFamily(400) },

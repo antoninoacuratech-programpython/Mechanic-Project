@@ -1,10 +1,11 @@
 import { useRouter } from 'expo-router';
 import { useEffect, useState } from 'react';
 import { ActivityIndicator, Image, StyleSheet, View } from 'react-native';
-import { Chip, IconButton, Text, TextInput } from 'react-native-paper';
+import { Chip, Text, TextInput } from 'react-native-paper';
 
 import { Button } from '@/components/Button';
 import { ConfirmDialog } from '@/components/ConfirmDialog';
+import { IconButton } from '@/components/IconButton';
 import { SectionCard } from '@/components/SectionCard';
 import { StatusChip } from '@/components/StatusChip';
 import { usePermission } from '@/contexts/AuthContext';

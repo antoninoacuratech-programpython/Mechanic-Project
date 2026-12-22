@@ -19,8 +19,8 @@ function formatQty(value: string) {
 /** Linhas e totais tal como calculados pelo servidor. Só leitura. */
 export function LinesTable({ lines, totals }: { lines: DocumentLine[]; totals: Totals }) {
   return (
-    <View style={styles.table}>
-      <View style={[styles.row, styles.head]}>
+    <View role="table" style={styles.table}>
+      <View role="row" style={[styles.row, styles.head]}>
         <Text style={[styles.cell, styles.desc, styles.headText]}>Descrição</Text>
         <Text style={[styles.cell, styles.num, styles.headText]}>Qtd.</Text>
         <Text style={[styles.cell, styles.money, styles.headText]}>Preço</Text>
@@ -30,7 +30,7 @@ export function LinesTable({ lines, totals }: { lines: DocumentLine[]; totals: T
       </View>
       {lines.length === 0 ? <Text style={styles.empty}>Sem linhas.</Text> : null}
       {lines.map((line) => (
-        <View key={line.id} style={styles.row}>
+        <View key={line.id} role="row" style={styles.row}>
           <View style={[styles.cell, styles.desc]}>
             <Text>{line.description}</Text>
             <Text style={styles.type}>{line.item_type_label}</Text>

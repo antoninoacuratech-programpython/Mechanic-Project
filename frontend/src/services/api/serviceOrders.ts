@@ -1,6 +1,5 @@
 import type {
   CatalogItem,
-  DecisionChannel,
   LineInput,
   OrderCreateInput,
   OrderStatus,
@@ -88,14 +87,8 @@ export function updateQuote(id: string, input: { valid_until?: string; notes?: s
   return apiRequest<QuoteDetail>(endpoints.quotes.detail(id), { method: 'PATCH', body: input });
 }
 
-export function sendQuote(id: string) {
-  return apiRequest<QuoteDetail>(endpoints.quotes.send(id), { method: 'POST' });
-}
-
 export interface DecisionInput {
   approve: boolean;
-  channel: DecisionChannel;
-  decided_by_name: string;
   reason?: string;
 }
 
@@ -109,17 +102,6 @@ export function requestDiscountApproval(id: string, note = '') {
 
 export function decideDiscount(id: string, input: { approve: boolean; note?: string }) {
   return apiRequest<QuoteDetail>(endpoints.quotes.decideDiscount(id), { method: 'POST', body: input });
-}
-
-/** Comprovativo da decisão do cliente (fotografia ou PDF). */
-export function uploadDecisionProof(id: string, file: Blob, name: string) {
-  const form = new FormData();
-  form.append('file', file, name);
-  return apiRequest<QuoteDetail>(endpoints.quotes.decisionProof(id), {
-    method: 'POST',
-    body: form,
-    timeoutMs: 120_000,
-  });
 }
 
 export function getDecisionProof(id: string, signal?: AbortSignal) {
@@ -138,6 +120,7 @@ export interface OrderListParams {
   vehicle?: string;
   /** 'false': OS sem documento de cobrança em vigor. */
   invoiced?: 'true' | 'false';
+  page_size?: number;
 }
 
 export function listOrders(params: OrderListParams = {}, signal?: AbortSignal) {

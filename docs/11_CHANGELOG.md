@@ -4,6 +4,25 @@ Formato inspirado em *Keep a Changelog*. Versões da aplicação seguirão SemVe
 
 ## [Não publicado]
 
+### 2026-12-22 — Gráficos e paleta dos painéis
+#### Adicionado
+- `GET /painel/{panel}/`: campo `charts` com séries dos últimos seis meses e OS por estado. A Recepção não recebe valores em dinheiro; o Mecânico só vê as suas OS.
+- Painéis: gráficos de colunas e de barras (componente `ChartCard`, sem biblioteca externa).
+- Painel da recepção: quatro cartões (atendimentos, serviços, orçamentos, clientes), agenda de hoje, últimos atendimentos e gráfico de atendimentos e entregas.
+- Orçamentos: a oficina confirma directamente (o cliente não tem acesso ao sistema). `POST /quotes/{id}/decide/` aceita rascunhos; `channel` e `decided_by_name` são opcionais. A interface deixa de ter "Enviar ao cliente", "Registar decisão" e o pedido de comprovativo.
+- OS: faixa "Próximo passo" com o que falta fazer e o perfil responsável, em todos os estados até à entrega; confirmar um orçamento abre a OS.
+- OS sem linhas aprovadas: o topo mostra o valor do orçamento com "por confirmar" em vez de 0 Kz (o total da OS não muda).
+- Menu da Recepção sem Caixa, Diagnósticos, Produtos e stock e Relatórios; a consulta mantém-se dentro do orçamento, da OS e da entrega.
+- Páginas fora das permissões do perfil mostram "Sem acesso", mesmo com o endereço escrito à mão.
+- Orçamento imprimível (`/orcamento/{id}`), com dados da oficina e espaço para a assinatura do cliente.
+- Ecrã Novo atendimento (`/atendimento`, `service_orders.manage`): cliente, veículo e entrada numa só página, com registo de cliente e veículo novos; atalho no Painel e no menu.
+#### Alterado
+- Cartões de indicadores com a paleta `chartColors` (azul, verde, âmbar, vermelho, roxo, ciano, cinza).
+- Agenda em tabela (dia, hora, veículo, serviço, cliente, estado, acções).
+- Botões só com ícone mostram o nome da acção ao pousar o rato (componente `IconButton`).
+- Impressões com mais de uma folha (ficha de recepção, documento de cobrança, recibo, orçamento) deixam de sair cortadas.
+- Sidebar mais compacta: 232 px (antes 280), utilizador numa só linha, itens mais juntos e ícones alinhados.
+
 ### 2026-12-06 — Relatórios por perfil, RH e auditoria
 #### Adicionado
 - App `reports`: `GET /reports/orders/`, `/financial/`, `/productivity/`, `/inventory/` com `from`/`to`; permissões `reports.orders`, `reports.financial`, `reports.productivity`, `reports.inventory` (o Mecânico só vê a sua produtividade).

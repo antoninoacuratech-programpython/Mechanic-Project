@@ -18,7 +18,6 @@ import {
   submitQualityCheck,
   getDecisionProof,
   requestDiscountApproval,
-  uploadDecisionProof,
   deleteTask,
   getOrder,
   getQuote,
@@ -38,7 +37,6 @@ import {
   reopenOrder,
   saveCatalogItem,
   saveServiceCategory,
-  sendQuote,
   transitionOrder,
   updateOrder,
   updateQuote,
@@ -119,11 +117,6 @@ export function useUpdateQuote() {
   });
 }
 
-export function useSendQuote() {
-  const invalidate = useInvalidateAll();
-  return useMutation({ mutationFn: sendQuote, onSuccess: invalidate });
-}
-
 export function useDecideQuote() {
   const invalidate = useInvalidateAll();
   return useMutation({
@@ -145,14 +138,6 @@ export function useDecideDiscount() {
   return useMutation({
     mutationFn: ({ id, approve, note }: { id: string; approve: boolean; note?: string }) =>
       decideDiscount(id, { approve, note }),
-    onSuccess: invalidate,
-  });
-}
-
-export function useUploadDecisionProof(id: string) {
-  const invalidate = useInvalidateAll();
-  return useMutation({
-    mutationFn: ({ file, name }: { file: Blob; name: string }) => uploadDecisionProof(id, file, name),
     onSuccess: invalidate,
   });
 }

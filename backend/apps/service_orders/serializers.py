@@ -260,7 +260,9 @@ class QuoteUpdateSerializer(serializers.Serializer):
 
 class QuoteDecisionSerializer(serializers.Serializer):
     approve = serializers.BooleanField()
-    channel = serializers.ChoiceField(choices=DecisionChannel.choices)
+    channel = serializers.ChoiceField(
+        choices=DecisionChannel.choices, required=False, allow_blank=True, default=""
+    )
     decided_by_name = serializers.CharField(max_length=150, required=False, allow_blank=True)
     reason = serializers.CharField(max_length=255, required=False, allow_blank=True, default="")
 

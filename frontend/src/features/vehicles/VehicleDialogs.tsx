@@ -60,9 +60,10 @@ interface FormProps {
   vehicle: Vehicle | null;
   presetCustomer?: CustomerRef | null;
   onDismiss: () => void;
+  onSaved?: (vehicle: Vehicle) => void;
 }
 
-export function VehicleFormDialog({ visible, vehicle, presetCustomer, onDismiss }: FormProps) {
+export function VehicleFormDialog({ visible, vehicle, presetCustomer, onDismiss, onSaved }: FormProps) {
   const save = useSaveVehicle();
   const { notify } = useFeedback();
   const [customer, setCustomer] = useState<CustomerRef | null>(null);
@@ -113,7 +114,7 @@ export function VehicleFormDialog({ visible, vehicle, presetCustomer, onDismiss 
       notes: values.notes,
     };
     try {
-      await save.mutateAsync(
+      const saved = await save.mutateAsync(
         vehicle
           ? { id: vehicle.id, input: base }
           : {
@@ -125,6 +126,7 @@ export function VehicleFormDialog({ visible, vehicle, presetCustomer, onDismiss 
             },
       );
       notify(vehicle ? 'Veículo actualizado.' : 'Veículo registado.');
+      onSaved?.(saved);
       onDismiss();
     } catch (error) {
       if (error instanceof ApiError && error.fields.customer) {

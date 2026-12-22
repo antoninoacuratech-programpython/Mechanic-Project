@@ -15,16 +15,38 @@ import { formatDateTime } from '@/utils/format';
 import { useOrder } from './queries';
 import { ReceptionPhotoTile } from './ReceptionSection';
 
-/** Esconde a barra de acções enquanto o browser imprime. */
+/** `nativeID` do conteúdo a imprimir (ver PRINT_CSS). */
+export const PRINT_PAGE_ID = 'print-page';
+
+/**
+ * A aplicação ocupa a altura do ecrã e faz scroll por dentro; no papel isso
+ * cortava tudo depois da primeira folha. Ao imprimir, os contentores crescem.
+ */
+const PRINT_CSS = `@media print {
+  html, body, #root, #root div:has(#${PRINT_PAGE_ID}) {
+    display: block !important;
+    position: static !important;
+    height: auto !important;
+    max-height: none !important;
+    overflow: visible !important;
+  }
+  #${PRINT_PAGE_ID} [role="row"] { break-inside: avoid; }
+}`;
+
+/** Prepara a página para impressão e esconde a barra de acções enquanto o browser imprime. */
 export function usePrinting() {
   const [printing, setPrinting] = useState(false);
   useEffect(() => {
     if (Platform.OS !== 'web') return;
     const before = () => setPrinting(true);
     const after = () => setPrinting(false);
+    const css = document.createElement('style');
+    css.textContent = PRINT_CSS;
+    document.head.appendChild(css);
     window.addEventListener('beforeprint', before);
     window.addEventListener('afterprint', after);
     return () => {
+      css.remove();
       window.removeEventListener('beforeprint', before);
       window.removeEventListener('afterprint', after);
     };
@@ -54,7 +76,7 @@ function Sheet({ order }: { order: ServiceOrderDetail }) {
   const oficina = useOficina();
   const o = oficina.data;
   return (
-    <View style={styles.page}>
+    <View nativeID={PRINT_PAGE_ID} style={styles.page}>
       <View style={styles.header}>
         <View style={styles.grow}>
           <Text style={styles.company}>{o?.legal_name || o?.name || 'Oficina'}</Text>

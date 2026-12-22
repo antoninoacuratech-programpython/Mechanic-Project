@@ -1,11 +1,12 @@
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useEffect, useMemo, useState } from 'react';
 import { Image, Platform, StyleSheet, View } from 'react-native';
-import { ActivityIndicator, Card, Chip, IconButton, Switch, Text, TextInput } from 'react-native-paper';
+import { ActivityIndicator, Card, Chip, Switch, Text, TextInput } from 'react-native-paper';
 
 import { Button } from '@/components/Button';
 
 import { ConfirmDialog } from '@/components/ConfirmDialog';
+import { IconButton } from '@/components/IconButton';
 import { PageHeader } from '@/components/PageHeader';
 import { QueryState } from '@/components/QueryState';
 import { Screen } from '@/components/Screen';
@@ -445,6 +446,8 @@ function DiagnosticEditor({ diagnostic }: { diagnostic: DiagnosticDetail }) {
 }
 
 export function DiagnosticDetailScreen() {
+  // A Recepção consulta o diagnóstico, mas não tem a lista.
+  const canSeeList = usePermission('diagnostics.manage');
   const { id } = useLocalSearchParams<{ id: string }>();
   const router = useRouter();
   const diagnostic = useDiagnostic(String(id));
@@ -454,9 +457,15 @@ export function DiagnosticDetailScreen() {
         title="Diagnóstico"
         subtitle="Inspecção, problemas encontrados e recomendações."
         actions={
-          <Button icon="arrow-left" onPress={() => router.push('/diagnostics')}>
-            Diagnósticos
-          </Button>
+          canSeeList ? (
+            <Button icon="arrow-left" onPress={() => router.push('/diagnostics')}>
+              Diagnósticos
+            </Button>
+          ) : (
+            <Button icon="arrow-left" onPress={() => (router.canGoBack() ? router.back() : router.replace('/home'))}>
+              Voltar
+            </Button>
+          )
         }
       />
       <QueryState query={diagnostic} loadingMessage="A carregar diagnóstico…">

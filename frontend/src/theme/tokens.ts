@@ -75,12 +75,32 @@ export const statusColors: Record<StatusTone, { background: string; text: string
   danger: { background: '#FDECEC', text: '#B83232' },
 };
 
+/** Paleta dos indicadores e gráficos dos painéis. */
+export const chartColors = {
+  /** Principal. */
+  blue: '#2563EB',
+  /** Sucesso. */
+  green: '#16A34A',
+  /** Atenção (claro: por cima leva ícone ou texto escuro). */
+  amber: '#F59E0B',
+  /** Crítico. */
+  red: '#DC2626',
+  /** Destaque: pessoas. */
+  purple: '#7C3AED',
+  /** Informação: entregas. */
+  cyan: '#0891B2',
+  /** Neutro. */
+  gray: '#64748B',
+  /** Números e texto. */
+  dark: '#0F172A',
+} as const;
+
 /** Base 4 px. */
 export const spacing = { xs: 4, sm: 8, md: 12, lg: 16, xl: 24, xxl: 32, xxxl: 48 } as const;
 
 /** Medidas de layout do guia. */
 export const layout = {
-  sidebarWidth: 280,
+  sidebarWidth: 232,
   sidebarCollapsed: 80,
   topbarHeight: 88,
   contentPaddingY: 32,

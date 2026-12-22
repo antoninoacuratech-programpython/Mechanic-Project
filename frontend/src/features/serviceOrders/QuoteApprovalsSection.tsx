@@ -12,7 +12,7 @@ import type { DiscountApproval, QuoteDetail } from '@/types/api';
 import { formatDateTime } from '@/utils/format';
 import { pickFile } from '@/utils/pickImage';
 
-import { openDecisionProof, useDecideDiscount, useRequestDiscount, useUploadDecisionProof } from './queries';
+import { openDecisionProof, useDecideDiscount, useRequestDiscount } from './queries';
 
 const APPROVAL_TONE: Record<DiscountApproval, StatusTone> = {
   PENDENTE: 'warning',
@@ -116,47 +116,17 @@ function DiscountApprovalCard({ quote }: { quote: QuoteDetail }) {
   );
 }
 
-/** Comprovativo da decisão do cliente (fotografia ou PDF da aceitação assinada, mensagem…). */
+/** Comprovativo já guardado (fotografia ou PDF). */
 function DecisionProofCard({ quote }: { quote: QuoteDetail }) {
-  const canDecide = usePermission('quotes.decide');
-  const upload = useUploadDecisionProof(quote.id);
-  const { notify, notifyError } = useFeedback();
-  const hasProof = Boolean(quote.decision_proof_content_type);
-
-  const attach = async () => {
-    const file = await pickFile('image/jpeg,image/png,image/webp,application/pdf');
-    if (!file) return;
-    try {
-      await upload.mutateAsync({ file, name: file.name });
-      notify('Comprovativo guardado.');
-    } catch (err) {
-      notifyError(err);
-    }
-  };
-
+  const { notifyError } = useFeedback();
   return (
     <Card mode="outlined" style={styles.card}>
       <Card.Content style={styles.section}>
-        <View style={styles.titleRow}>
-          <Text style={styles.sectionTitle}>Comprovativo da decisão</Text>
-          <StatusChip label={hasProof ? 'Guardado' : 'Em falta'} tone={hasProof ? 'success' : 'warning'} />
-        </View>
-        <Text style={styles.muted}>
-          {hasProof
-            ? 'O comprovativo não pode ser substituído.'
-            : 'Junte a fotografia ou o PDF da aceitação do cliente (assinatura, mensagem, e-mail).'}
-        </Text>
+        <Text style={styles.sectionTitle}>Comprovativo da decisão</Text>
         <View style={styles.inline}>
-          {hasProof ? (
-            <Button mode="outlined" icon="file-eye-outline" onPress={() => void openDecisionProof(quote.id).catch(notifyError)}>
-              Ver comprovativo
-            </Button>
-          ) : null}
-          {canDecide && !hasProof ? (
-            <Button mode="contained" icon="paperclip" loading={upload.isPending} onPress={() => void attach()}>
-              Juntar comprovativo
-            </Button>
-          ) : null}
+          <Button mode="outlined" icon="file-eye-outline" onPress={() => void openDecisionProof(quote.id).catch(notifyError)}>
+            Ver comprovativo
+          </Button>
         </View>
       </Card.Content>
     </Card>
@@ -165,12 +135,13 @@ function DecisionProofCard({ quote }: { quote: QuoteDetail }) {
 
 export function QuoteApprovalsSection({ quote }: { quote: QuoteDetail }) {
   const hasDiscount = Number(quote.discount_percent) > 0 || Boolean(quote.discount_approval);
-  const decided = quote.status === 'APROVADO' || quote.status === 'REJEITADO';
-  if (!hasDiscount && !decided) return null;
+  // Só nos orçamentos antigos: a oficina confirma sem comprovativo do cliente.
+  const hasProof = Boolean(quote.decision_proof_content_type);
+  if (!hasDiscount && !hasProof) return null;
   return (
     <View style={styles.wrapper}>
       {hasDiscount ? <DiscountApprovalCard quote={quote} /> : null}
-      {decided ? <DecisionProofCard quote={quote} /> : null}
+      {hasProof ? <DecisionProofCard quote={quote} /> : null}
     </View>
   );
 }

@@ -1,9 +1,35 @@
-import { menuFor } from '@/navigation/menu';
+import { canOpen, menuFor } from '@/navigation/menu';
 
 // Permissões por perfil exportadas do registo do backend.
 import permissions from './role-permissions.json';
 
 const labels = (role: keyof typeof permissions) => menuFor(permissions[role]).map((item) => item.label);
+
+describe('canOpen', () => {
+  const open = (role: keyof typeof permissions, path: string) => canOpen(path, permissions[role]);
+
+  it('recusa o endereço de outro perfil, mesmo escrito à mão', () => {
+    for (const path of ['/hr', '/audit', '/team', '/company', '/purchases/123', '/low-stock', '/painel/mecanico']) {
+      expect(open('RECEPTIONIST', path)).toBe(false);
+    }
+    for (const path of ['/quotes', '/quotes/123', '/customers', '/caixa', '/atendimento', '/deliveries']) {
+      expect(open('MECHANIC', path)).toBe(false);
+    }
+  });
+
+  it('abre as páginas do próprio perfil e o detalhe', () => {
+    for (const path of ['/home', '/account', '/atendimento', '/quotes/123', '/orders/123']) {
+      expect(open('RECEPTIONIST', path)).toBe(true);
+    }
+  });
+
+  it('cada perfil abre exactamente o que tem no menu', () => {
+    for (const role of Object.keys(permissions) as (keyof typeof permissions)[]) {
+      const visible = menuFor(permissions[role]).map((item) => item.path);
+      for (const { path } of menuFor(permissions.ADMIN)) expect(open(role, path)).toBe(visible.includes(path));
+    }
+  });
+});
 
 describe('menuFor', () => {
   it('mostra tudo ao Administrador', () => {
@@ -15,6 +41,15 @@ describe('menuFor', () => {
     expect(menu).toEqual(expect.arrayContaining(['Serviços', 'Diagnósticos', 'Produtos e stock']));
     for (const hidden of ['Orçamentos', 'Clientes', 'Utilizadores', 'Dados da oficina', 'Entregar veículo']) {
       expect(menu).not.toContain(hidden);
+    }
+  });
+
+  it('novo atendimento: Recepção e Direcção; Mecânico, Armazém e Caixa não', () => {
+    for (const role of ['RECEPTIONIST', 'MANAGER', 'ADMIN'] as const) {
+      expect(labels(role)).toContain('Novo atendimento');
+    }
+    for (const role of ['MECHANIC', 'WAREHOUSE', 'CASHIER'] as const) {
+      expect(labels(role)).not.toContain('Novo atendimento');
     }
   });
 
@@ -51,17 +86,29 @@ describe('menuFor', () => {
     }
   });
 
-  it('caixa: Caixa, Recepção e Direcção; Mecânico, Chefe e Armazém não', () => {
-    for (const role of ['CASHIER', 'RECEPTIONIST', 'MANAGER', 'ADMIN'] as const) {
+  it('a Recepção não tem Caixa, Diagnósticos, Produtos nem Relatórios; os outros perfis mantêm-nos', () => {
+    const reception = labels('RECEPTIONIST');
+    for (const hidden of ['Caixa', 'Diagnósticos', 'Produtos e stock', 'Relatórios']) expect(reception).not.toContain(hidden);
+    for (const role of ['ADMIN', 'MANAGER', 'WORKSHOP_CHIEF', 'MECHANIC', 'WAREHOUSE', 'CASHIER'] as const) {
+      expect(labels(role)).toEqual(expect.arrayContaining(['Produtos e stock', 'Relatórios']));
+    }
+    for (const role of ['ADMIN', 'MANAGER', 'WORKSHOP_CHIEF', 'MECHANIC'] as const) expect(labels(role)).toContain('Diagnósticos');
+    // Consulta o diagnóstico a partir da agenda ou da OS, sem abrir a lista.
+    expect(canOpen('/diagnostics', permissions.RECEPTIONIST)).toBe(false);
+    expect(canOpen('/diagnostics/123', permissions.RECEPTIONIST)).toBe(true);
+  });
+
+  it('caixa: Caixa e Direcção; Recepção, Mecânico, Chefe e Armazém não', () => {
+    for (const role of ['CASHIER', 'MANAGER', 'ADMIN'] as const) {
       expect(labels(role)).toContain('Caixa');
     }
-    for (const role of ['MECHANIC', 'WORKSHOP_CHIEF', 'WAREHOUSE'] as const) {
+    for (const role of ['RECEPTIONIST', 'MECHANIC', 'WORKSHOP_CHIEF', 'WAREHOUSE'] as const) {
       expect(labels(role)).not.toContain('Caixa');
     }
   });
 
-  it('relatórios para todos os perfis; RH e auditoria só para a Direcção', () => {
-    for (const role of ['ADMIN', 'MANAGER', 'RECEPTIONIST', 'WORKSHOP_CHIEF', 'MECHANIC', 'WAREHOUSE', 'CASHIER'] as const) {
+  it('relatórios para todos menos a Recepção; RH e auditoria só para a Direcção', () => {
+    for (const role of ['ADMIN', 'MANAGER', 'WORKSHOP_CHIEF', 'MECHANIC', 'WAREHOUSE', 'CASHIER'] as const) {
       expect(labels(role)).toContain('Relatórios');
     }
     for (const role of ['ADMIN', 'MANAGER'] as const) {
