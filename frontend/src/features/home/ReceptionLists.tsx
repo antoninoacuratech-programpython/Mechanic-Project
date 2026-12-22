@@ -6,7 +6,7 @@ import { Cell, DataTable } from '@/components/DataTable';
 import { QueryState } from '@/components/QueryState';
 import { SectionCard } from '@/components/SectionCard';
 import { StatusChip } from '@/components/StatusChip';
-import { STATUS_TONE } from '@/features/appointments/AgendaScreen';
+import { STATUS_TONE } from '@/features/appointments/AgendaList';
 import { useAppointments } from '@/features/appointments/queries';
 import { ORDER_TONE } from '@/features/serviceOrders/OrdersScreen';
 import { useOrders } from '@/features/serviceOrders/queries';

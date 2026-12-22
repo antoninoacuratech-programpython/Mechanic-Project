@@ -4,26 +4,20 @@ import { StyleSheet, View } from 'react-native';
 import { Chip, Dialog, Portal, SegmentedButtons, Text, TextInput } from 'react-native-paper';
 
 import { Button } from '@/components/Button';
-
-import { Cell, DataTable } from '@/components/DataTable';
 import { IconButton } from '@/components/IconButton';
 import { PageHeader } from '@/components/PageHeader';
 import { QueryState } from '@/components/QueryState';
 import { Screen } from '@/components/Screen';
 import { SectionCard } from '@/components/SectionCard';
-import { StatusChip } from '@/components/StatusChip';
 import { usePermission } from '@/contexts/AuthContext';
 import { useFeedback } from '@/contexts/FeedbackContext';
 import { NewDiagnosticDialog } from '@/features/diagnostics/NewDiagnosticDialog';
 import { useMechanics } from '@/features/mechanics/queries';
 import { getErrorMessage } from '@/services/api/errors';
-import { fontFamily } from '@/theme/fonts';
-import { colors, spacing, type StatusTone } from '@/theme/tokens';
+import { colors, spacing } from '@/theme/tokens';
 import type { Appointment, AppointmentStatus } from '@/types/api';
 import {
   type CalendarView,
-  dayKey,
-  formatDayLabel,
   formatRangeTitle,
   formatTime,
   groupByDay,
@@ -31,17 +25,9 @@ import {
   shift,
 } from '@/utils/calendar';
 
+import { AgendaList } from './AgendaList';
 import { AppointmentFormDialog } from './AppointmentFormDialog';
 import { useAppointments, useTransitionAppointment } from './queries';
-
-export const STATUS_TONE: Record<AppointmentStatus, StatusTone> = {
-  AGENDADO: 'info',
-  CONFIRMADO: 'progress',
-  EM_ATENDIMENTO: 'warning',
-  CONCLUIDO: 'success',
-  CANCELADO: 'danger',
-  NAO_COMPARECEU: 'danger',
-};
 
 const ACTION_LABEL: Record<AppointmentStatus, string> = {
   AGENDADO: 'Agendado',
@@ -51,17 +37,6 @@ const ACTION_LABEL: Record<AppointmentStatus, string> = {
   CANCELADO: 'Cancelar',
   NAO_COMPARECEU: 'Não compareceu',
 };
-
-/** Linha da tabela: um agendamento, ou um dia sem agendamentos. */
-interface AgendaRow {
-  key: string;
-  date: Date;
-  isToday: boolean;
-  /** O dia só se escreve na primeira linha de cada dia. */
-  first: boolean;
-  count: number;
-  appointment: Appointment | null;
-}
 
 function AppointmentActions({
   appointment,
@@ -123,12 +98,13 @@ export function AgendaScreen() {
   const transition = useTransitionAppointment();
   const { notify, notifyError } = useFeedback();
   const [creating, setCreating] = useState(false);
+  /** Dia escolhido no botão "Marcar" da lista. */
+  const [creatingOn, setCreatingOn] = useState<Date | null>(null);
   const [editing, setEditing] = useState<Appointment | null>(null);
   const [cancelling, setCancelling] = useState<Appointment | null>(null);
   const [diagnosing, setDiagnosing] = useState<Appointment | null>(null);
   const [reason, setReason] = useState('');
   const [cancelError, setCancelError] = useState<string | null>(null);
-  const today = dayKey(new Date());
 
   const act = async (appointment: Appointment, to: AppointmentStatus) => {
     if (to === 'CANCELADO') {
@@ -204,106 +180,31 @@ export function AgendaScreen() {
           if (groups.length === 0) {
             return <Text style={styles.muted}>Sem agendamentos neste mês.</Text>;
           }
-          const rows: AgendaRow[] = groups.flatMap((group): AgendaRow[] => {
-            const day = { date: group.date, isToday: group.key === today, count: group.items.length };
-            if (group.items.length === 0) return [{ ...day, key: group.key, first: true, appointment: null }];
-            return group.items.map((a, index) => ({ ...day, key: a.id, first: index === 0, appointment: a }));
-          });
           return (
             <SectionCard title={formatRangeTitle(view, anchor)} icon="calendar-days" tag={page.results.length} flush>
-              <DataTable
-                rows={rows}
-                rowKey={(row) => row.key}
-                columns={[
-                  {
-                    key: 'day',
-                    title: 'Dia',
-                    minWidth: 120,
-                    render: (row) =>
-                      row.first ? (
-                        <View>
-                          <Text style={[styles.dayText, row.isToday && styles.today]}>{formatDayLabel(row.date)}</Text>
-                          {row.isToday ? <Text style={[styles.small, styles.today]}>Hoje</Text> : null}
-                          {row.count > 1 ? <Text style={styles.small}>{row.count} agendamentos</Text> : null}
-                        </View>
-                      ) : null,
-                  },
-                  {
-                    key: 'time',
-                    title: 'Hora',
-                    flex: 0.6,
-                    minWidth: 70,
-                    render: ({ appointment: a }) =>
-                      a ? <Cell strong sub={`até ${formatTime(new Date(a.end_at))}`}>{formatTime(new Date(a.start_at))}</Cell> : <Text style={styles.muted}>—</Text>,
-                  },
-                  {
-                    key: 'vehicle',
-                    title: 'Veículo',
-                    minWidth: 115,
-                    render: ({ appointment: a }) =>
-                      a ? <Cell id sub={`${a.vehicle.make} ${a.vehicle.model}`.trim()}>{a.vehicle.plate}</Cell> : <Text style={styles.muted}>—</Text>,
-                  },
-                  {
-                    key: 'service',
-                    title: 'Serviço',
-                    flex: 1.3,
-                    minWidth: 150,
-                    render: ({ appointment: a }) =>
-                      a ? (
-                        <View>
-                          <Cell sub={a.assigned_mechanic?.full_name ?? 'Responsável por atribuir'}>{a.service}</Cell>
-                          {a.notes ? <Text style={styles.small}>Obs.: {a.notes}</Text> : null}
-                        </View>
-                      ) : (
-                        <Text style={styles.empty}>Sem agendamentos</Text>
-                      ),
-                  },
-                  {
-                    key: 'customer',
-                    title: 'Cliente',
-                    flex: 1.2,
-                    minWidth: 130,
-                    render: ({ appointment: a }) => (a ? <Cell sub={a.customer.phone}>{a.customer.name}</Cell> : null),
-                  },
-                  {
-                    key: 'status',
-                    title: 'Estado',
-                    minWidth: 120,
-                    render: ({ appointment: a }) =>
-                      a ? (
-                        <View style={styles.status}>
-                          <StatusChip label={a.status_label} tone={STATUS_TONE[a.status]} />
-                          {a.cancel_reason ? <Text style={styles.small}>Motivo: {a.cancel_reason}</Text> : null}
-                        </View>
-                      ) : null,
-                  },
-                  {
-                    key: 'actions',
-                    title: 'Acções',
-                    flex: 1.8,
-                    minWidth: 200,
-                    render: ({ appointment: a }) =>
-                      a ? (
-                        <AppointmentActions
-                          appointment={a}
-                          onEdit={canManage ? () => setEditing(a) : undefined}
-                          onAction={canManage ? (to) => void act(a, to) : undefined}
-                          onDiagnose={() => setDiagnosing(a)}
-                        />
-                      ) : null,
-                  },
-                ]}
+              <AgendaList
+                days={groups}
+                onAdd={canManage ? setCreatingOn : undefined}
+                renderActions={(a) => (
+                  <AppointmentActions
+                    appointment={a}
+                    onEdit={canManage ? () => setEditing(a) : undefined}
+                    onAction={canManage ? (to) => void act(a, to) : undefined}
+                    onDiagnose={() => setDiagnosing(a)}
+                  />
+                )}
               />
             </SectionCard>
           );
         }}
       </QueryState>
       <AppointmentFormDialog
-        visible={creating || editing !== null}
+        visible={creating || creatingOn !== null || editing !== null}
         appointment={editing}
-        defaultDate={view === 'day' ? anchor : undefined}
+        defaultDate={creatingOn ?? (view === 'day' ? anchor : undefined)}
         onDismiss={() => {
           setCreating(false);
+          setCreatingOn(null);
           setEditing(null);
         }}
       />
@@ -335,14 +236,8 @@ const styles = StyleSheet.create({
   views: { flexGrow: 0, minWidth: 280 },
   nav: { flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap' },
   chips: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm, alignItems: 'center' },
-  dayText: { fontSize: 13, color: colors.text, fontFamily: fontFamily(600), fontWeight: '600' },
-  small: { fontSize: 11, color: colors.textMuted },
-  status: { gap: spacing.xs, alignItems: 'flex-start' },
-  empty: { fontSize: 13, color: colors.textMuted },
-  // Largura 0 + mínimo 100 %: os botões quebram de linha em vez de alargar a tabela.
-  actions: { width: 0, minWidth: '100%', flexDirection: 'row', flexWrap: 'wrap', gap: spacing.xs, alignItems: 'center' },
+  actions: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.xs, alignItems: 'center' },
   edit: { margin: 0 },
-  today: { color: colors.orange700 },
   muted: { color: colors.textMuted },
   error: { color: colors.error },
   cancelDialog: { maxWidth: 480, width: '92%', alignSelf: 'center' },

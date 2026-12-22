@@ -57,6 +57,16 @@ export function formatTime(date: Date): string {
   return `${pad(date.getHours())}:${pad(date.getMinutes())}`;
 }
 
+/** Dia da semana: "Terça". */
+export function formatWeekday(date: Date): string {
+  return WEEKDAYS[date.getDay()];
+}
+
+/** Mês abreviado: "dez". */
+export function formatMonthShort(date: Date): string {
+  return MONTHS[date.getMonth()].slice(0, 3);
+}
+
 export function formatDayLabel(date: Date): string {
   return `${WEEKDAYS[date.getDay()]}, ${pad(date.getDate())}/${pad(date.getMonth() + 1)}`;
 }
