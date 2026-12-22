@@ -1,18 +1,21 @@
 import { useRouter } from 'expo-router';
 import { useState } from 'react';
-import { StyleSheet, View } from 'react-native';
-import { Card, Icon, Searchbar, SegmentedButtons, Text } from 'react-native-paper';
 
+import { Searchbar } from '@/components/Searchbar';
+import { SegmentedButtons } from '@/components/SegmentedButtons';
 import { Button } from '@/components/Button';
 
+import { Cell, DataTable } from '@/components/DataTable';
 import { EmptyState } from '@/components/EmptyState';
+import { FilterBar } from '@/components/FilterBar';
 import { PageHeader } from '@/components/PageHeader';
+import { Plate } from '@/components/Plate';
 import { QueryState } from '@/components/QueryState';
 import { Screen } from '@/components/Screen';
+import { SectionCard } from '@/components/SectionCard';
 import { StatusChip } from '@/components/StatusChip';
 import { usePermission } from '@/contexts/AuthContext';
 import { useDebounced } from '@/hooks/useDebounced';
-import { colors, spacing } from '@/theme/tokens';
 import { formatDate } from '@/utils/format';
 
 import { NewDiagnosticDialog } from './NewDiagnosticDialog';
@@ -45,16 +48,18 @@ export function DiagnosticsScreen() {
           ) : null
         }
       />
-      <Searchbar placeholder="Matrícula ou nome do cliente" value={search} onChangeText={setSearch} />
-      <SegmentedButtons
-        value={filter}
-        onValueChange={(v) => setFilter(v as Filter)}
-        buttons={[
-          { value: 'EM_CURSO', label: 'Em curso' },
-          { value: 'CONCLUIDO', label: 'Concluídos' },
-          { value: 'all', label: 'Todos' },
-        ]}
-      />
+      <FilterBar>
+        <Searchbar placeholder="Matrícula ou nome do cliente" value={search} onChangeText={setSearch} />
+        <SegmentedButtons
+          value={filter}
+          onValueChange={(v) => setFilter(v as Filter)}
+          buttons={[
+            { value: 'EM_CURSO', label: 'Em curso' },
+            { value: 'CONCLUIDO', label: 'Concluídos' },
+            { value: 'all', label: 'Todos' },
+          ]}
+        />
+      </FilterBar>
       <QueryState query={diagnostics} loadingMessage="A carregar diagnósticos…">
         {(page) =>
           page.results.length === 0 ? (
@@ -68,33 +73,33 @@ export function DiagnosticsScreen() {
               }
             />
           ) : (
-            <View style={styles.list}>
-              {page.results.map((d) => (
-                <Card key={d.id} mode="outlined" onPress={() => router.push(`/diagnostics/${d.id}`)}>
-                  <Card.Content style={styles.row}>
-                    <View style={styles.icon}>
-                      <Icon source="car-wrench" size={26} color={colors.navy700} />
-                    </View>
-                    <View style={styles.texts}>
-                      <Text variant="titleMedium">
-                        {d.vehicle.plate} · {d.vehicle.make} {d.vehicle.model}
-                      </Text>
-                      <Text style={styles.muted} numberOfLines={1}>
-                        {d.customer.name} · {d.mileage_in.toLocaleString('pt-PT')} km · {d.customer_complaint}
-                      </Text>
-                      <View style={styles.chips}>
-                        <StatusChip label={d.status_label} tone={d.status === 'CONCLUIDO' ? 'success' : 'warning'} />
-                        <Text style={styles.muted}>
-                          {formatDate(d.created_at)}
-                          {d.performed_by ? ` · ${d.performed_by.full_name}` : ''}
-                        </Text>
-                      </View>
-                    </View>
-                    <Icon source="chevron-right" size={22} color={colors.textMuted} />
-                  </Card.Content>
-                </Card>
-              ))}
-            </View>
+            <SectionCard title="Diagnósticos" icon="stethoscope" tag={page.count} flush>
+              <DataTable
+                rows={page.results}
+                rowKey={(d) => d.id}
+                onRowPress={(d) => router.push(`/diagnostics/${d.id}`)}
+                total={page.count}
+                columns={[
+                  { key: 'plate', title: 'Matrícula', minWidth: 130, render: (d) => <Plate plate={d.vehicle.plate} /> },
+                  {
+                    key: 'vehicle',
+                    title: 'Veículo',
+                    flex: 1.4,
+                    minWidth: 190,
+                    render: (d) => <Cell strong sub={`${d.mileage_in.toLocaleString('pt-PT')} km`}>{`${d.vehicle.make} ${d.vehicle.model}`}</Cell>,
+                  },
+                  { key: 'customer', title: 'Cliente', flex: 1.4, minWidth: 180, render: (d) => <Cell>{d.customer.name}</Cell> },
+                  { key: 'complaint', title: 'Reclamação', flex: 1.8, minWidth: 200, render: (d) => <Cell>{d.customer_complaint || '—'}</Cell> },
+                  { key: 'date', title: 'Data', minWidth: 140, render: (d) => <Cell sub={d.performed_by?.full_name}>{formatDate(d.created_at)}</Cell> },
+                  {
+                    key: 'status',
+                    title: 'Estado',
+                    minWidth: 120,
+                    render: (d) => <StatusChip label={d.status_label} tone={d.status === 'CONCLUIDO' ? 'success' : 'warning'} />,
+                  },
+                ]}
+              />
+            </SectionCard>
           )
         }
       </QueryState>
@@ -102,12 +107,3 @@ export function DiagnosticsScreen() {
     </Screen>
   );
 }
-
-const styles = StyleSheet.create({
-  list: { gap: spacing.md },
-  row: { flexDirection: 'row', alignItems: 'center', gap: spacing.md },
-  icon: { width: 44, height: 44, borderRadius: 22, backgroundColor: colors.background, alignItems: 'center', justifyContent: 'center' },
-  texts: { flex: 1, gap: spacing.xs },
-  muted: { color: colors.textMuted },
-  chips: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm, alignItems: 'center' },
-});

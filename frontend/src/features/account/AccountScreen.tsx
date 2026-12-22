@@ -3,8 +3,9 @@ import { useRouter } from 'expo-router';
 import { useState } from 'react';
 import { useForm } from 'react-hook-form';
 import { StyleSheet } from 'react-native';
-import { Card, List, Text } from 'react-native-paper';
+import { List, Text } from 'react-native-paper';
 
+import { Card } from '@/components/paper';
 import { Button } from '@/components/Button';
 
 import { FormTextField } from '@/components/FormTextField';

@@ -1,8 +1,9 @@
 import { useRouter } from 'expo-router';
 import { useState } from 'react';
 import { StyleSheet, View } from 'react-native';
-import { Searchbar, Text } from 'react-native-paper';
+import { Text } from 'react-native-paper';
 
+import { Searchbar } from '@/components/Searchbar';
 import { Button } from '@/components/Button';
 import { ConfirmDialog } from '@/components/ConfirmDialog';
 import { Cell, DataTable } from '@/components/DataTable';
@@ -106,6 +107,7 @@ export function DeliveriesScreen() {
                     title: '',
                     align: 'right',
                     minWidth: 130,
+                    interactive: true,
                     render: (o) =>
                       canDeliver ? (
                         <Button mode="contained" compact icon="car-key" onPress={() => setDelivering(o)}>

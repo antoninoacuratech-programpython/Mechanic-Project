@@ -1,11 +1,15 @@
 import { useRouter } from 'expo-router';
 import { useState } from 'react';
 import { StyleSheet, View } from 'react-native';
-import { Dialog, Portal, Searchbar, SegmentedButtons, Text, TextInput } from 'react-native-paper';
+import { Portal, Text } from 'react-native-paper';
 
+import { Searchbar } from '@/components/Searchbar';
+import { SegmentedButtons } from '@/components/SegmentedButtons';
+import { Dialog, TextInput } from '@/components/paper';
 import { Button } from '@/components/Button';
 import { Cell, DataTable } from '@/components/DataTable';
 import { EmptyState } from '@/components/EmptyState';
+import { FilterBar } from '@/components/FilterBar';
 import { PageHeader } from '@/components/PageHeader';
 import { QueryState } from '@/components/QueryState';
 import { Screen } from '@/components/Screen';
@@ -34,8 +38,8 @@ function PartsTab() {
   const parts = useParts({ search: term || undefined, is_active: showInactive ? undefined : true });
   return (
     <>
-      <View style={styles.filters}>
-        <Searchbar placeholder="Nome, código, referência ou marca" value={search} onChangeText={setSearch} style={styles.search} />
+      <FilterBar>
+        <Searchbar placeholder="Nome, código, referência ou marca" value={search} onChangeText={setSearch} />
         <SegmentedButtons
           value={showInactive ? 'all' : 'active'}
           onValueChange={(v) => setShowInactive(v === 'all')}
@@ -43,9 +47,8 @@ function PartsTab() {
             { value: 'active', label: 'Activas' },
             { value: 'all', label: 'Todas' },
           ]}
-          style={styles.segment}
         />
-      </View>
+      </FilterBar>
       <QueryState query={parts} loadingMessage="A carregar peças…">
         {(page) =>
           page.results.length === 0 ? (
@@ -277,9 +280,6 @@ export function InventoryScreen() {
 }
 
 const styles = StyleSheet.create({
-  filters: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.md, alignItems: 'center' },
-  search: { flexGrow: 1, flexBasis: 320 },
-  segment: { minWidth: 220 },
   dialog: { maxWidth: 560, width: '94%', alignSelf: 'center' },
   dialogContent: { gap: spacing.md },
   muted: { color: colors.textMuted },

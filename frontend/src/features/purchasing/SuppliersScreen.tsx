@@ -1,6 +1,9 @@
 import { useEffect, useState } from 'react';
 import { ScrollView, StyleSheet } from 'react-native';
-import { Dialog, Portal, Searchbar, Switch, Text, TextInput } from 'react-native-paper';
+import { Portal, Switch, Text } from 'react-native-paper';
+
+import { Searchbar } from '@/components/Searchbar';
+import { Dialog, TextInput } from '@/components/paper';
 import { View } from 'react-native';
 
 import { Button } from '@/components/Button';

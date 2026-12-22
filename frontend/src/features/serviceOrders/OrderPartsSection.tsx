@@ -1,7 +1,8 @@
 import { useState } from 'react';
 import { StyleSheet, View } from 'react-native';
-import { Dialog, Portal, Text, TextInput } from 'react-native-paper';
+import { Portal, Text } from 'react-native-paper';
 
+import { Dialog, TextInput } from '@/components/paper';
 import { Button } from '@/components/Button';
 import { Cell, DataTable } from '@/components/DataTable';
 import { SectionCard } from '@/components/SectionCard';

@@ -1,7 +1,9 @@
 import { useState } from 'react';
 import { ScrollView, StyleSheet, View } from 'react-native';
-import { Dialog, Portal, Searchbar, Text, TextInput } from 'react-native-paper';
+import { Portal, Text } from 'react-native-paper';
 
+import { Searchbar } from '@/components/Searchbar';
+import { Dialog, TextInput } from '@/components/paper';
 import { Button } from '@/components/Button';
 
 import { type ActiveFilter, ActiveFilterButtons, activeParam } from '@/components/ActiveFilterButtons';
@@ -9,6 +11,7 @@ import { ConfirmDialog } from '@/components/ConfirmDialog';
 import { Cell, DataTable } from '@/components/DataTable';
 import { EmptyState } from '@/components/EmptyState';
 import { IconButton } from '@/components/IconButton';
+import { FilterBar } from '@/components/FilterBar';
 import { PageHeader } from '@/components/PageHeader';
 import { QueryState } from '@/components/QueryState';
 import { Screen } from '@/components/Screen';
@@ -175,8 +178,10 @@ export function CustomersScreen() {
           ) : null
         }
       />
-      <Searchbar placeholder="Nome, telefone, NIF, e-mail ou matrícula" value={search} onChangeText={setSearch} />
-      <ActiveFilterButtons value={filter} onChange={setFilter} />
+      <FilterBar>
+        <Searchbar placeholder="Nome, telefone, NIF, e-mail ou matrícula" value={search} onChangeText={setSearch} />
+        <ActiveFilterButtons value={filter} onChange={setFilter} />
+      </FilterBar>
       <QueryState query={customers} loadingMessage="A carregar clientes…">
         {(page) =>
           page.results.length === 0 ? (

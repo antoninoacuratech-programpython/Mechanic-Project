@@ -1,7 +1,8 @@
 import { useState } from 'react';
 import { StyleSheet, View } from 'react-native';
-import { Card, Text, TextInput } from 'react-native-paper';
+import { Text } from 'react-native-paper';
 
+import { Card, TextInput } from '@/components/paper';
 import { Button } from '@/components/Button';
 import { StatusChip } from '@/components/StatusChip';
 import { usePermission } from '@/contexts/AuthContext';

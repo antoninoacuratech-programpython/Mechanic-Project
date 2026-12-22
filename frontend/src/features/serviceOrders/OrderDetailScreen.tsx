@@ -1,8 +1,9 @@
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useState } from 'react';
 import { StyleSheet, View } from 'react-native';
-import { Card, Chip, Dialog, Portal, Text, TextInput } from 'react-native-paper';
+import { Portal, Text } from 'react-native-paper';
 
+import { Card, Chip, Dialog, TextInput } from '@/components/paper';
 import { Button } from '@/components/Button';
 
 import { IconButton } from '@/components/IconButton';

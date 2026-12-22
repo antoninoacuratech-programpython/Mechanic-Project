@@ -1,7 +1,9 @@
 import { useEffect, useState } from 'react';
 import { ScrollView, StyleSheet, View } from 'react-native';
-import { Dialog, Portal, SegmentedButtons, Text, TextInput } from 'react-native-paper';
+import { Portal, Text } from 'react-native-paper';
 
+import { SegmentedButtons } from '@/components/SegmentedButtons';
+import { Dialog, TextInput } from '@/components/paper';
 import { Button } from '@/components/Button';
 import { Cell, DataTable } from '@/components/DataTable';
 import { EmptyState } from '@/components/EmptyState';

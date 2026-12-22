@@ -1,24 +1,17 @@
-import { StyleSheet, View } from 'react-native';
-import { Card, Icon, Text } from 'react-native-paper';
+import { type StyleProp, StyleSheet, View, type ViewStyle } from 'react-native';
+import { Icon, Text } from 'react-native-paper';
 
-import { chartColors, colors, spacing } from '@/theme/tokens';
+import { fontFamily } from '@/theme/fonts';
+import { colors, radius, shadows, spacing, statusColors } from '@/theme/tokens';
 import type { PanelStat, StatTone } from '@/types/api';
 import { formatKz } from '@/utils/format';
 
-const TONE: Record<StatTone, string> = {
-  success: chartColors.green,
-  danger: chartColors.red,
-  info: chartColors.blue,
-  warning: chartColors.amber,
-  neutral: chartColors.gray,
-};
-
-/** Indicadores com cor própria, para se distinguirem dos restantes do mesmo tom. */
-const ACCENT: Record<string, string> = {
-  deliveries_today: chartColors.cyan,
-  deliveries_month: chartColors.cyan,
-  customers_total: chartColors.purple,
-  mechanics_total: chartColors.purple,
+const TONE: Record<StatTone, { background: string; text: string }> = {
+  success: statusColors.success,
+  danger: statusColors.danger,
+  info: statusColors.info,
+  warning: statusColors.warning,
+  neutral: { background: colors.gray100, text: colors.label },
 };
 
 /** Ícone por indicador; os desconhecidos usam um gráfico genérico. */
@@ -41,37 +34,40 @@ const ICON: Record<string, string> = {
   services_today: 'clipboard-plus-outline',
 };
 
-/** Cartão de indicador do painel: ícone colorido, valor e rótulo. */
-export function StatCard({ stat }: { stat: PanelStat }) {
-  const accent = ACCENT[stat.key] ?? TONE[stat.tone] ?? TONE.neutral;
+/** Cartão de indicador: rótulo e ícone em cima, valor em destaque por baixo. */
+export function StatCard({ stat, style }: { stat: PanelStat; style?: StyleProp<ViewStyle> }) {
+  const tone = TONE[stat.tone] ?? TONE.neutral;
   const value = stat.kind === 'money' ? formatKz(stat.value) : String(stat.value);
   return (
-    <Card mode="outlined" style={styles.card} accessibilityLabel={`${stat.label}: ${value}`}>
-      <Card.Content style={styles.content}>
-        <View style={[styles.icon, { backgroundColor: accent }]}>
-          <Icon source={ICON[stat.key] ?? 'chart-box-outline'} size={26} color={accent === chartColors.amber ? chartColors.dark : colors.white} />
+    <View style={[styles.card, style]} accessible accessibilityLabel={`${stat.label}: ${value}${stat.hint ? `, ${stat.hint}` : ''}`}>
+      <View style={styles.top}>
+        <Text style={styles.label}>{stat.label}</Text>
+        <View style={[styles.icon, { backgroundColor: tone.background }]}>
+          <Icon source={ICON[stat.key] ?? 'chart-box-outline'} size={16} color={tone.text} />
         </View>
-        <View style={styles.texts}>
-          <Text variant="headlineSmall" style={styles.value} numberOfLines={1}>
-            {value}
-          </Text>
-          <Text variant="bodyMedium">{stat.label}</Text>
-          {stat.hint ? (
-            <Text variant="bodySmall" style={styles.hint}>
-              {stat.hint}
-            </Text>
-          ) : null}
-        </View>
-      </Card.Content>
-    </Card>
+      </View>
+      <View>
+        <Text style={[styles.value, stat.kind === 'money' && styles.money]}>{value}</Text>
+        {stat.hint ? <Text style={styles.hint}>{stat.hint}</Text> : null}
+      </View>
+    </View>
   );
 }
 
 const styles = StyleSheet.create({
-  card: { flexGrow: 1, flexBasis: 240 },
-  content: { flexDirection: 'row', alignItems: 'flex-start', gap: spacing.md },
-  icon: { width: 52, height: 52, borderRadius: 12, alignItems: 'center', justifyContent: 'center' },
-  texts: { flex: 1, gap: 2 },
-  value: { fontWeight: '700', color: chartColors.dark },
-  hint: { color: colors.textMuted },
+  card: {
+    backgroundColor: colors.white,
+    borderRadius: radius.md,
+    borderWidth: 1,
+    borderColor: colors.border,
+    padding: spacing.lg,
+    gap: spacing.sm,
+    ...shadows.card,
+  },
+  top: { flexDirection: 'row', alignItems: 'flex-start', gap: spacing.sm },
+  label: { flex: 1, fontSize: 13, lineHeight: 18, color: colors.textMuted, fontFamily: fontFamily(500), fontWeight: '500' },
+  icon: { width: 32, height: 32, borderRadius: radius.sm, alignItems: 'center', justifyContent: 'center' },
+  value: { fontSize: 28, lineHeight: 36, letterSpacing: -0.5, color: colors.navy900, fontFamily: fontFamily(600), fontWeight: '600', fontVariant: ['tabular-nums'] },
+  money: { fontSize: 22 },
+  hint: { fontSize: 12, lineHeight: 18, color: colors.textMuted },
 });

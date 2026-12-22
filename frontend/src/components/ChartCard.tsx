@@ -157,7 +157,7 @@ const styles = StyleSheet.create({
     borderBottomWidth: 1,
     borderBottomColor: colors.borderStrong,
   },
-  activeSlot: { backgroundColor: colors.gray100 },
+  activeSlot: { backgroundColor: colors.gray100, borderTopLeftRadius: 6, borderTopRightRadius: 6 },
   column: { flexShrink: 1, alignItems: 'center', gap: 2 },
   columnFill: { borderTopLeftRadius: 4, borderTopRightRadius: 4 },
   value: { fontSize: 12, fontWeight: '600', color: chartColors.dark },

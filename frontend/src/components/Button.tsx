@@ -2,10 +2,9 @@
  * Botão SysMach sobre o Button do Paper (mesma API).
  *
  * - contained → primário marinho (Guardar, Concluir…); dentro do topbar
- *   (`AccentButtons`) passa a acento laranja ("+ NOVA OS").
+ *   (`AccentButtons`) passa a acento laranja ("+ Nova OS"), com texto grafite para cumprir o contraste AA.
  * - outlined → contorno (branco, borda #CCCCCC, texto grafite).
  * - text → ghost (texto marinho).
- * Texto 12 px 600 em maiúsculas (via estilo, nunca escrito em maiúsculas).
  */
 import { type ComponentProps, createContext, type ReactNode, useContext } from 'react';
 import { StyleSheet } from 'react-native';
@@ -40,7 +39,7 @@ export function Button({
   let foreground = textColor;
   if (mode === 'contained' && !disabled) {
     background = background ?? (tone === 'accent' ? colors.orange500 : colors.navy);
-    foreground = foreground ?? colors.white;
+    foreground = foreground ?? (tone === 'accent' && !buttonColor ? colors.navy900 : colors.white);
   } else if (mode === 'outlined') {
     foreground = foreground ?? colors.navy900;
   } else if (mode === 'text') {
@@ -67,12 +66,11 @@ const styles = StyleSheet.create({
   label: {
     fontFamily: fontFamily(600),
     fontWeight: '600',
-    fontSize: 12,
-    lineHeight: 16,
-    letterSpacing: 1.4,
-    textTransform: 'uppercase',
+    fontSize: 14,
+    lineHeight: 20,
+    letterSpacing: 0,
   },
-  labelCompact: { fontSize: 11, letterSpacing: 1 },
+  labelCompact: { fontSize: 13, marginHorizontal: 12 },
   content: { minHeight: 40 },
   contentCompact: { minHeight: 32 },
 });

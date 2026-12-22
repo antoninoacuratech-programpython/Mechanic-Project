@@ -1,12 +1,16 @@
 import { useRouter } from 'expo-router';
 import { useEffect, useState } from 'react';
 import { ScrollView, StyleSheet, View } from 'react-native';
-import { Chip, Dialog, Portal, Searchbar, SegmentedButtons, Text, TextInput } from 'react-native-paper';
+import { Portal, Text } from 'react-native-paper';
 
+import { Searchbar } from '@/components/Searchbar';
+import { SegmentedButtons } from '@/components/SegmentedButtons';
+import { Chip, Dialog, TextInput } from '@/components/paper';
 import { Button } from '@/components/Button';
 
 import { Cell, DataTable } from '@/components/DataTable';
 import { EmptyState } from '@/components/EmptyState';
+import { FilterBar } from '@/components/FilterBar';
 import { PageHeader } from '@/components/PageHeader';
 import { QueryState } from '@/components/QueryState';
 import { Plate } from '@/components/Plate';
@@ -185,17 +189,19 @@ export function OrdersScreen() {
           ) : null
         }
       />
-      <Searchbar placeholder="Número, matrícula ou cliente" value={search} onChangeText={setSearch} />
-      <SegmentedButtons
-        value={filter}
-        onValueChange={(v) => setFilter(v as Filter)}
-        buttons={[
-          { value: 'active', label: 'Em curso' },
-          { value: 'pending', label: 'Pendentes' },
-          { value: 'done', label: 'Concluídas' },
-          { value: 'all', label: 'Todas' },
-        ]}
-      />
+      <FilterBar>
+        <Searchbar placeholder="Número, matrícula ou cliente" value={search} onChangeText={setSearch} />
+        <SegmentedButtons
+          value={filter}
+          onValueChange={(v) => setFilter(v as Filter)}
+          buttons={[
+            { value: 'active', label: 'Em curso' },
+            { value: 'pending', label: 'Pendentes' },
+            { value: 'done', label: 'Concluídas' },
+            { value: 'all', label: 'Todas' },
+          ]}
+        />
+      </FilterBar>
       <QueryState query={orders} loadingMessage="A carregar ordens de serviço…">
         {(page) =>
           page.results.length === 0 ? (

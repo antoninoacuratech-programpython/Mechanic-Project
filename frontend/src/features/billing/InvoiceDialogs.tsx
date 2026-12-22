@@ -1,7 +1,9 @@
 import { useEffect, useState } from 'react';
 import { StyleSheet } from 'react-native';
-import { Dialog, Portal, SegmentedButtons, Text, TextInput } from 'react-native-paper';
+import { Portal, Text } from 'react-native-paper';
 
+import { SegmentedButtons } from '@/components/SegmentedButtons';
+import { Dialog, TextInput } from '@/components/paper';
 import { Button } from '@/components/Button';
 import { useFeedback } from '@/contexts/FeedbackContext';
 import { getErrorMessage } from '@/services/api/errors';

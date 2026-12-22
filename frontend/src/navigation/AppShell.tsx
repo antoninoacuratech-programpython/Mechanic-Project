@@ -1,6 +1,6 @@
 /**
  * Estrutura da aplicação autenticada — SysMach:
- * - ≥ 1200 px: sidebar grafite de 232 px (logo, utilizador, menu por grupos);
+ * - ≥ 1200 px: sidebar grafite de 232 px (logo, menu por grupos, utilizador ao fundo);
  * - 1024–1199 px: sidebar recolhida de 80 px (só ícones);
  * - < 1024 px: barra superior grafite com menu deslizante.
  * Os itens visíveis dependem das permissões da sessão (só experiência:
@@ -9,10 +9,11 @@
 import FontAwesome6 from '@expo/vector-icons/FontAwesome6';
 import { type Href, usePathname, useRouter } from 'expo-router';
 import { type ReactNode, useState } from 'react';
-import { Pressable, ScrollView, StyleSheet, useWindowDimensions, View } from 'react-native';
+import { Pressable, ScrollView, StyleSheet, useWindowDimensions, View, type ViewStyle } from 'react-native';
 import { Text } from 'react-native-paper';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
+import { Avatar } from '@/components/Avatar';
 import { BrandLogo } from '@/components/BrandLogo';
 import { IconButton } from '@/components/IconButton';
 import { useAuth } from '@/contexts/AuthContext';
@@ -38,6 +39,9 @@ interface AppShellProps {
   context: string;
   children: ReactNode;
 }
+
+/** Barra de deslocamento discreta sobre o fundo escuro (só Web; ignorado no telemóvel). */
+const THIN_SCROLLBAR = { scrollbarWidth: 'thin', scrollbarColor: `${colors.navy700} transparent` } as ViewStyle;
 
 function NavIcon({ name, color }: { name: string; color: string }) {
   // Caixa de largura fixa: os ícones têm larguras diferentes e desalinhavam os textos.
@@ -77,10 +81,11 @@ function NavList({ items, collapsed, onNavigate }: { items: NavItem[]; collapsed
                     onNavigate && styles.itemTouch,
                     collapsed && styles.itemCollapsed,
                     // `hovered` só existe na Web (react-native-web).
-                    (active || (state as { hovered?: boolean }).hovered) && styles.itemActive,
+                    (state as { hovered?: boolean }).hovered && styles.itemHover,
+                    active && styles.itemActive,
                   ]}
                 >
-                  <NavIcon name={item.icon} color={colors.orange500} />
+                  <NavIcon name={item.icon} color={active ? colors.orange500 : colors.onDarkMuted} />
                   {collapsed ? null : (
                     <Text style={[styles.itemLabel, active && styles.itemLabelActive]} numberOfLines={1}>
                       {item.label}
@@ -99,23 +104,22 @@ function NavList({ items, collapsed, onNavigate }: { items: NavItem[]; collapsed
 function UserBlock({ context, collapsed }: { context: string; collapsed?: boolean }) {
   const { session, logout } = useAuth();
   const router = useRouter();
-  const firstName = session?.user.first_name || session?.user.full_name?.split(' ')[0] || '';
+  const name = session?.user.full_name || session?.user.first_name || '';
   return (
     <View style={[styles.user, collapsed && styles.userCollapsed]}>
       <Pressable
         accessibilityRole="link"
         accessibilityLabel="A minha conta"
         onPress={() => router.navigate('/account')}
-        style={styles.avatar}
       >
-        <FontAwesome6 name="user" size={16} color={colors.white} solid />
+        <Avatar name={name} onDark />
       </Pressable>
       {collapsed ? null : (
         <View style={styles.userText}>
           <Text style={styles.hello} numberOfLines={1}>
-            {firstName}
+            {name}
           </Text>
-          <Text style={styles.role} numberOfLines={2}>
+          <Text style={styles.role} numberOfLines={1}>
             {context}
           </Text>
         </View>
@@ -123,7 +127,7 @@ function UserBlock({ context, collapsed }: { context: string; collapsed?: boolea
       <IconButton
         icon="logout"
         size={18}
-        iconColor={colors.white}
+        iconColor={colors.onDarkMuted}
         style={styles.logout}
         accessibilityLabel="Terminar sessão"
         onPress={() => void logout()}
@@ -144,14 +148,13 @@ export function AppShell({ items, context, children }: AppShellProps) {
           style={[styles.sidebar, { width: collapsed ? layout.sidebarCollapsed : layout.sidebarWidth }]}
           edges={['top', 'bottom', 'left']}
         >
-          <ScrollView contentContainerStyle={styles.sidebarScroll}>
-            <View style={[styles.logo, collapsed && styles.logoCollapsed]}>
-              {collapsed ? <BrandLogo slogan={false} size={36} onDark iconOnly /> : <BrandLogo size={34} />}
-            </View>
-            <UserBlock context={context} collapsed={collapsed} />
-            <View style={styles.divider} />
+          <View style={[styles.logo, collapsed && styles.logoCollapsed]}>
+            {collapsed ? <BrandLogo slogan={false} size={36} onDark iconOnly /> : <BrandLogo size={34} />}
+          </View>
+          <ScrollView style={[styles.menu, THIN_SCROLLBAR]} contentContainerStyle={styles.sidebarScroll}>
             <NavList items={items} collapsed={collapsed} />
           </ScrollView>
+          <UserBlock context={context} collapsed={collapsed} />
         </SafeAreaView>
         <View style={styles.main}>{children}</View>
       </View>
@@ -163,7 +166,7 @@ export function AppShell({ items, context, children }: AppShellProps) {
       <View style={styles.topBar}>
         <IconButton
           icon={menuOpen ? 'close' : 'menu'}
-          iconColor={colors.orange500}
+          iconColor={colors.white}
           accessibilityLabel={menuOpen ? 'Fechar menu' : 'Abrir menu'}
           onPress={() => setMenuOpen((open) => !open)}
         />
@@ -172,11 +175,12 @@ export function AppShell({ items, context, children }: AppShellProps) {
       <View style={styles.main}>
         {children}
         {menuOpen ? (
-          <ScrollView style={styles.drawer} contentContainerStyle={styles.sidebarScroll}>
+          <View style={styles.drawer}>
+            <ScrollView style={[styles.menu, THIN_SCROLLBAR]} contentContainerStyle={styles.sidebarScroll}>
+              <NavList items={items} onNavigate={() => setMenuOpen(false)} />
+            </ScrollView>
             <UserBlock context={context} />
-            <View style={styles.divider} />
-            <NavList items={items} onNavigate={() => setMenuOpen(false)} />
-          </ScrollView>
+          </View>
         ) : null}
       </View>
     </SafeAreaView>
@@ -186,7 +190,8 @@ export function AppShell({ items, context, children }: AppShellProps) {
 const styles = StyleSheet.create({
   root: { flex: 1, flexDirection: 'row', backgroundColor: colors.background },
   sidebar: { backgroundColor: colors.navy900 },
-  sidebarScroll: { flexGrow: 1, paddingBottom: spacing.xl },
+  menu: { flex: 1 },
+  sidebarScroll: { flexGrow: 1, paddingTop: spacing.xs, paddingBottom: spacing.lg },
   logo: { height: 68, justifyContent: 'center', paddingHorizontal: spacing.lg },
   logoCollapsed: { paddingHorizontal: 0, alignItems: 'center' },
   main: { flex: 1 },
@@ -195,58 +200,47 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 10,
-    paddingBottom: spacing.md,
+    paddingVertical: spacing.md,
+    borderTopWidth: 1,
+    borderTopColor: colors.navy700,
     paddingLeft: spacing.lg,
     paddingRight: spacing.sm,
   },
   userCollapsed: { flexDirection: 'column', gap: spacing.xs, paddingLeft: 0, paddingRight: 0 },
   userText: { flex: 1, minWidth: 0 },
-  avatar: {
-    width: 36,
-    height: 36,
-    borderRadius: 18,
-    backgroundColor: colors.orange500,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  hello: { color: colors.white, fontSize: 14, fontFamily: fontFamily(500), fontWeight: '500' },
+  hello: { color: colors.white, fontSize: 13, fontFamily: fontFamily(500), fontWeight: '500' },
   role: {
-    color: colors.orange500,
-    fontSize: 9,
-    letterSpacing: 1,
-    textTransform: 'uppercase',
-    fontFamily: fontFamily(600),
-    fontWeight: '600',
+    color: colors.onDarkMuted,
+    fontSize: 12,
+    lineHeight: 16,
   },
-  logout: { margin: 0, opacity: 0.75 },
-  divider: { height: 1, backgroundColor: 'rgba(255,255,255,0.25)', marginHorizontal: spacing.lg, marginBottom: spacing.sm },
+  logout: { margin: 0 },
 
-  nav: { paddingHorizontal: spacing.sm, gap: spacing.sm, flexGrow: 1 },
+  nav: { paddingHorizontal: spacing.sm, gap: spacing.md, flexGrow: 1 },
   group: { gap: 1 },
   groupLabel: {
-    color: 'rgba(255,255,255,0.45)',
-    fontSize: 10,
-    letterSpacing: 2,
-    textTransform: 'uppercase',
-    paddingHorizontal: spacing.sm,
-    paddingVertical: spacing.xs,
+    color: colors.onDarkMuted,
+    fontSize: 11,
+    paddingHorizontal: 10,
+    paddingVertical: 2,
     fontFamily: fontFamily(500),
   },
-  groupDivider: { height: 1, backgroundColor: 'rgba(255,255,255,0.12)', marginVertical: spacing.sm },
+  groupDivider: { height: 1, backgroundColor: colors.navy700, marginVertical: spacing.sm },
   item: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 10,
     paddingVertical: 6,
-    paddingHorizontal: spacing.sm,
-    borderRadius: radius.md,
+    paddingHorizontal: 10,
+    borderRadius: radius.sm,
   },
   itemTouch: { minHeight: 44 },
   itemIcon: { width: 20, alignItems: 'center' },
   itemCollapsed: { justifyContent: 'center', paddingHorizontal: 0 },
+  itemHover: { backgroundColor: colors.navy800 },
   itemActive: { backgroundColor: colors.navy700 },
-  itemLabel: { color: colors.white, fontSize: 14, fontFamily: fontFamily(400) },
-  itemLabelActive: { color: colors.orange500, fontFamily: fontFamily(500), fontWeight: '500' },
+  itemLabel: { color: colors.onDark, fontSize: 13.5, lineHeight: 20, fontFamily: fontFamily(400) },
+  itemLabelActive: { color: colors.white, fontFamily: fontFamily(500), fontWeight: '500' },
 
   mobileRoot: { flex: 1, backgroundColor: colors.navy900 },
   topBar: { flexDirection: 'row', alignItems: 'center', paddingRight: spacing.lg, height: 60 },
@@ -257,6 +251,6 @@ const styles = StyleSheet.create({
     right: 0,
     bottom: 0,
     backgroundColor: colors.navy900,
-    paddingTop: spacing.md,
+    paddingTop: spacing.sm,
   },
 });

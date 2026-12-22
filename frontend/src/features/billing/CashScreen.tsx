@@ -1,8 +1,10 @@
 import { useRouter } from 'expo-router';
 import { useState } from 'react';
 import { StyleSheet, View } from 'react-native';
-import { Searchbar, SegmentedButtons, Text } from 'react-native-paper';
+import { Text } from 'react-native-paper';
 
+import { Searchbar } from '@/components/Searchbar';
+import { SegmentedButtons } from '@/components/SegmentedButtons';
 import { Button } from '@/components/Button';
 import { Cell, DataTable } from '@/components/DataTable';
 import { EmptyState } from '@/components/EmptyState';
@@ -70,6 +72,7 @@ function ToInvoice({ term }: { term: string }) {
                   title: '',
                   align: 'right',
                   minWidth: 150,
+                  interactive: true,
                   render: (o) =>
                     canIssue ? (
                       <Button mode="contained" compact icon="file-document-outline" loading={busy === o.id} disabled={busy !== null} onPress={() => void create(o.id)}>

@@ -1,17 +1,18 @@
 import { useMemo, useState } from 'react';
 import { StyleSheet, View } from 'react-native';
-import { SegmentedButtons, Text } from 'react-native-paper';
+import { Text } from 'react-native-paper';
 
+import { SegmentedButtons } from '@/components/SegmentedButtons';
 import { Cell, DataTable } from '@/components/DataTable';
 import { EmptyState } from '@/components/EmptyState';
 import { PageHeader } from '@/components/PageHeader';
 import { QueryState } from '@/components/QueryState';
 import { Screen } from '@/components/Screen';
 import { SectionCard } from '@/components/SectionCard';
-import { StatCard } from '@/components/StatCard';
+import { StatGrid } from '@/components/StatGrid';
 import { useAuth } from '@/contexts/AuthContext';
 import type { Period } from '@/services/api/reports';
-import { colors, spacing } from '@/theme/tokens';
+import { colors, layout, spacing } from '@/theme/tokens';
 import type { PanelStat, StatTone } from '@/types/api';
 import { formatDate, formatKz, formatQty } from '@/utils/format';
 
@@ -50,15 +51,6 @@ function stat(key: string, label: string, value: string | number, tone: StatTone
   return { key, label, value: Number(value), kind: money ? 'money' : 'count', tone, hint };
 }
 
-function Stats({ stats }: { stats: PanelStat[] }) {
-  return (
-    <View style={styles.stats}>
-      {stats.map((s) => (
-        <StatCard key={s.key} stat={s} />
-      ))}
-    </View>
-  );
-}
 
 function OrdersReportView({ period }: { period: Period }) {
   const report = useReport('orders', period);
@@ -66,7 +58,7 @@ function OrdersReportView({ period }: { period: Period }) {
     <QueryState query={report} loadingMessage="A calcular…">
       {(r) => (
         <View style={styles.stack}>
-          <Stats
+          <StatGrid
             stats={[
               stat('orders_opened', 'OS abertas', r.opened, 'info'),
               stat('orders_completed_month', 'OS concluídas', r.completed, 'success'),
@@ -112,7 +104,7 @@ function FinancialReportView({ period }: { period: Period }) {
     <QueryState query={report} loadingMessage="A calcular…">
       {(r) => (
         <View style={styles.stack}>
-          <Stats
+          <StatGrid
             stats={[
               stat('invoiced', 'Facturado (documentos internos)', r.invoiced_total, 'info', true, `${r.invoices_issued} documento(s)`),
               stat('delivered_month_total', 'Recebido (líquido)', r.received_net, 'success', true),
@@ -181,7 +173,7 @@ function InventoryReportView({ period }: { period: Period }) {
     <QueryState query={report} loadingMessage="A calcular…">
       {(r) => (
         <View style={styles.stack}>
-          <Stats
+          <StatGrid
             stats={[
               stat('parts_total', 'Valor do stock (custo médio)', r.stock_value, 'info', true, `${r.active_parts} peça(s) activa(s)`),
               stat('low_stock', 'Abaixo do mínimo', r.parts_below_min, r.parts_below_min ? 'warning' : 'neutral'),
@@ -248,8 +240,7 @@ export function ReportsScreen() {
 }
 
 const styles = StyleSheet.create({
-  stack: { gap: spacing.md },
-  stats: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.md },
+  stack: { gap: layout.cardGap },
   pad: { padding: spacing.md, color: colors.textMuted },
   note: { padding: spacing.md, fontSize: 12, color: colors.textMuted },
 });

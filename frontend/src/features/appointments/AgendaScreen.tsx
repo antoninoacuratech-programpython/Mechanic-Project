@@ -1,8 +1,10 @@
 import { useRouter } from 'expo-router';
 import { useMemo, useState } from 'react';
 import { StyleSheet, View } from 'react-native';
-import { Chip, Dialog, Portal, SegmentedButtons, Text, TextInput } from 'react-native-paper';
+import { Portal, Text } from 'react-native-paper';
 
+import { SegmentedButtons } from '@/components/SegmentedButtons';
+import { Chip, Dialog, TextInput } from '@/components/paper';
 import { Button } from '@/components/Button';
 import { IconButton } from '@/components/IconButton';
 import { PageHeader } from '@/components/PageHeader';
@@ -147,7 +149,6 @@ export function AgendaScreen() {
       />
       <View style={styles.toolbar}>
         <SegmentedButtons
-          style={styles.views}
           value={view}
           onValueChange={(v) => setView(v as CalendarView)}
           buttons={[
@@ -233,7 +234,6 @@ export function AgendaScreen() {
 
 const styles = StyleSheet.create({
   toolbar: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: spacing.md },
-  views: { flexGrow: 0, minWidth: 280 },
   nav: { flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap' },
   chips: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm, alignItems: 'center' },
   actions: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.xs, alignItems: 'center' },

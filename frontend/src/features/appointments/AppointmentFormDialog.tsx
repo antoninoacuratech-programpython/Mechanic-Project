@@ -1,7 +1,8 @@
 import { useEffect, useState } from 'react';
 import { ScrollView, StyleSheet, View } from 'react-native';
-import { Chip, Dialog, Portal, Text, TextInput } from 'react-native-paper';
+import { Portal, Text } from 'react-native-paper';
 
+import { Chip, Dialog, TextInput } from '@/components/paper';
 import { Button } from '@/components/Button';
 
 import { useFeedback } from '@/contexts/FeedbackContext';

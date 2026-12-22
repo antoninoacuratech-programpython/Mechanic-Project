@@ -2,13 +2,15 @@ import { zodResolver } from '@hookform/resolvers/zod';
 import { useEffect, useState } from 'react';
 import { Controller, useForm } from 'react-hook-form';
 import { StyleSheet, View } from 'react-native';
-import { Card, Switch, Text } from 'react-native-paper';
+import { Switch, Text } from 'react-native-paper';
+
 import { z } from 'zod';
 
 import { Button } from '@/components/Button';
 import { FormTextField } from '@/components/FormTextField';
 import { PageHeader } from '@/components/PageHeader';
 import { QueryState } from '@/components/QueryState';
+import { SectionCard } from '@/components/SectionCard';
 import { Screen } from '@/components/Screen';
 import { usePermission } from '@/contexts/AuthContext';
 import { useFeedback } from '@/contexts/FeedbackContext';
@@ -85,8 +87,8 @@ function OficinaForm({ oficina, canEdit }: { oficina: Oficina; canEdit: boolean 
   );
 
   return (
-    <Card mode="outlined">
-      <Card.Content style={styles.form}>
+    <SectionCard title="Identificação e regras" icon="warehouse">
+      <View style={styles.form}>
         <View style={styles.row}>
           {field('name', 'Nome da oficina')}
           {field('legal_name', 'Razão social')}
@@ -132,8 +134,8 @@ function OficinaForm({ oficina, canEdit }: { oficina: Oficina; canEdit: boolean 
             Guardar alterações
           </Button>
         ) : null}
-      </Card.Content>
-    </Card>
+      </View>
+    </SectionCard>
   );
 }
 
@@ -152,8 +154,8 @@ export function CompanyScreen() {
 }
 
 const styles = StyleSheet.create({
-  form: { gap: spacing.sm },
-  row: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm },
+  form: { gap: spacing.lg },
+  row: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.lg },
   half: { flexGrow: 1, flexBasis: 220 },
   switchRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.md, paddingVertical: spacing.sm },
   flex: { flex: 1 },

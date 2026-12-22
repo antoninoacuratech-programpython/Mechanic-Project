@@ -1,6 +1,5 @@
 import type {
   Paginated,
-  Role,
   TeamMember,
   TeamMemberCreateInput,
   TeamMemberUpdateInput,
@@ -9,9 +8,9 @@ import type {
 import { apiRequest } from './client';
 import { endpoints } from './endpoints';
 
-export function listMembers(role?: Role, signal?: AbortSignal) {
+export function listMembers(signal?: AbortSignal) {
   return apiRequest<Paginated<TeamMember>>(endpoints.team.members, {
-    query: { page_size: 100, ...(role ? { role } : {}) },
+    query: { page_size: 100 },
     signal,
   });
 }

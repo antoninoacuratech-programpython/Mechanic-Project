@@ -44,12 +44,13 @@ export function HomeScreen() {
   const { session } = useAuth();
   const canReceive = usePermission('service_orders.manage');
   const user = session!.user;
+  const today = new Date().toLocaleDateString('pt-PT', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
   const panel = PANEL_FOR_ROLE[session!.role];
   return (
     <Screen>
       <PageHeader
         title={`Olá, ${user.first_name || user.full_name}`}
-        subtitle={session!.role_label}
+        subtitle={today.charAt(0).toUpperCase() + today.slice(1)}
         actions={
           canReceive ? (
             <Button mode="contained" icon="plus" onPress={() => router.navigate('/atendimento')}>

@@ -2,8 +2,9 @@ import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useQueryClient } from '@tanstack/react-query';
 import { useEffect, useState } from 'react';
 import { StyleSheet, View } from 'react-native';
-import { Card, Chip, Dialog, Portal, Text, TextInput } from 'react-native-paper';
+import { Portal, Text } from 'react-native-paper';
 
+import { Card, Chip, Dialog, TextInput } from '@/components/paper';
 import { Button } from '@/components/Button';
 
 import { IconButton } from '@/components/IconButton';
@@ -324,7 +325,7 @@ function QuoteEditor({ quote }: { quote: QuoteDetail }) {
             </Button>
           ) : null}
           {canDecide && pending ? (
-            <Button icon="close" onPress={() => setDeciding('reject')}>
+            <Button mode="outlined" icon="close" textColor={colors.error} onPress={() => setDeciding('reject')}>
               Rejeitar
             </Button>
           ) : null}

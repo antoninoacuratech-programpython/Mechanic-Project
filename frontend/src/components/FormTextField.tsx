@@ -1,9 +1,11 @@
 import type { ComponentProps, ReactNode } from 'react';
 import { type Control, Controller, type FieldValues, type Path } from 'react-hook-form';
 import { StyleSheet, View } from 'react-native';
-import { HelperText, Text, TextInput } from 'react-native-paper';
+import { HelperText, Text } from 'react-native-paper';
 
 import { colors, spacing } from '@/theme/tokens';
+
+import { TextInput } from './paper';
 
 type TextInputProps = Omit<
   ComponentProps<typeof TextInput>,
@@ -56,9 +58,6 @@ export function FormTextField<T extends FieldValues>({
             onBlur={onBlur}
             error={Boolean(error)}
             disabled={disabled}
-            // Borda #CCCCCC, foco laranja.
-            outlineColor={colors.borderStrong}
-            activeOutlineColor={colors.orange500}
             {...inputProps}
           />
           {error?.message ? (

@@ -51,8 +51,8 @@ const fonts = {
 export const paperTheme: MD3Theme = {
   ...MD3LightTheme,
   fonts,
-  // Botões e inputs com raio 4 (MD3 usa roundness × 1 nos campos).
-  roundness: 1,
+  // Os raios por componente estão em components/paper e components/Button.
+  roundness: 2,
   colors: {
     ...MD3LightTheme.colors,
     primary: colors.navy,
@@ -65,7 +65,7 @@ export const paperTheme: MD3Theme = {
     onSecondaryContainer: colors.navy900,
     tertiary: colors.orange500,
     // O Paper pinta os campos "outlined" com `background`: o guia pede campos
-    // brancos. O fundo menta das páginas vem dos tokens (Screen/AppShell).
+    // brancos. O fundo das páginas vem dos tokens (Screen/AppShell).
     background: colors.white,
     onBackground: colors.text,
     surface: colors.white,

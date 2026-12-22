@@ -1,5 +1,6 @@
-import { Dialog, Portal, Text } from 'react-native-paper';
+import { Portal, Text } from 'react-native-paper';
 
+import { Dialog } from '@/components/paper';
 import { Button } from '@/components/Button';
 
 import { colors } from '@/theme/tokens';

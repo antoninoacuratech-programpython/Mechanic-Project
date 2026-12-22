@@ -10,9 +10,8 @@ describe('contraste WCAG AA', () => {
     expect(contrastRatio('#FFFFFF', '#FFFFFF')).toBeCloseTo(1, 5);
   });
 
-  // O guia SysMach aceita branco sobre laranja só no botão de acento:
-  // semibold, maiúsculas, ≥ 12 px e nunca como única acção crítica.
-  it('texto branco sobre laranja fica abaixo de AA (uso restrito ao botão de acento)', () => {
+  // Por isso o botão de acento leva texto grafite.
+  it('texto branco sobre laranja fica abaixo de AA', () => {
     expect(contrastRatio(colors.white, colors.orange500)).toBeLessThan(3);
   });
 
@@ -23,7 +22,13 @@ describe('contraste WCAG AA', () => {
     ['laranja de texto sobre branco', colors.orange700, colors.white],
     ['branco sobre grafite', colors.white, colors.navy900],
     ['branco sobre marinho (botão primário)', colors.white, colors.navy],
-    ['texto sobre o topbar', colors.navy900, colors.header],
+    ['título sobre o fundo', colors.navy900, colors.background],
+    ['grafite sobre laranja (botão de acento)', colors.navy900, colors.orange500],
+    ['item do menu', colors.onDark, colors.navy900],
+    ['grupo do menu', colors.onDarkMuted, colors.navy900],
+    ['item activo do menu', colors.white, colors.navy700],
+    ['texto secundário sobre cinza', colors.textMuted, colors.gray100],
+    ['segmento por escolher', colors.label, colors.gray200],
     ['rótulos de campos sobre branco', colors.label, colors.white],
     ['texto secundário sobre branco', colors.textMuted, colors.white],
     ['erro sobre branco', colors.error, colors.white],

@@ -1,7 +1,9 @@
 import { useEffect, useState } from 'react';
 import { ScrollView, StyleSheet, View } from 'react-native';
-import { Chip, Dialog, Portal, SegmentedButtons, Switch, Text, TextInput } from 'react-native-paper';
+import { Portal, Switch, Text } from 'react-native-paper';
 
+import { SegmentedButtons } from '@/components/SegmentedButtons';
+import { Chip, Dialog, TextInput } from '@/components/paper';
 import { Button } from '@/components/Button';
 import { useFeedback } from '@/contexts/FeedbackContext';
 import { getErrorMessage } from '@/services/api/errors';

@@ -1,7 +1,8 @@
 import { useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, View } from 'react-native';
-import { ActivityIndicator, Avatar, Icon, Text, TextInput } from 'react-native-paper';
+import { ActivityIndicator, Avatar, Icon, Text } from 'react-native-paper';
 
+import { TextInput } from '@/components/paper';
 import { IconButton } from '@/components/IconButton';
 import { useDebounced } from '@/hooks/useDebounced';
 import { colors, spacing } from '@/theme/tokens';

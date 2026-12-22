@@ -4,7 +4,7 @@ import { ScrollView, StyleSheet } from 'react-native';
 import { useBreakpoint } from '@/hooks/useBreakpoint';
 import { colors, layout, spacing } from '@/theme/tokens';
 
-/** Área de conteúdo menta: padding 32/40, gap 24 entre cards. */
+/** Área de conteúdo: margens, largura máxima e espaço entre cards. */
 export function Screen({ children }: { children: ReactNode }) {
   const compact = useBreakpoint() !== 'lg';
   return (
@@ -24,6 +24,9 @@ const styles = StyleSheet.create({
     paddingHorizontal: layout.contentPaddingX,
     gap: layout.cardGap,
     width: '100%',
+    // Em ecrãs muito largos as linhas ficavam compridas demais para ler.
+    maxWidth: 1440,
+    alignSelf: 'center',
   },
-  contentCompact: { padding: spacing.lg, gap: spacing.lg },
+  contentCompact: { paddingVertical: spacing.xl, paddingHorizontal: spacing.lg, gap: spacing.lg },
 });

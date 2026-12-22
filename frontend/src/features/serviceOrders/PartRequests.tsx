@@ -1,8 +1,10 @@
 import { useRouter } from 'expo-router';
 import { useState } from 'react';
 import { StyleSheet, View } from 'react-native';
-import { Dialog, Portal, SegmentedButtons, Text, TextInput } from 'react-native-paper';
+import { Portal, Text } from 'react-native-paper';
 
+import { SegmentedButtons } from '@/components/SegmentedButtons';
+import { Dialog, TextInput } from '@/components/paper';
 import { Button } from '@/components/Button';
 import { Cell, DataTable } from '@/components/DataTable';
 import { EmptyState } from '@/components/EmptyState';
@@ -190,7 +192,7 @@ function RequestsTable({ rows, showOrder }: { rows: PartRequest[]; showOrder: bo
               </View>
             ),
           },
-          { key: 'actions', title: '', align: 'right', minWidth: 230, render: (r) => <RequestActions request={r} onPrompt={setPrompt} /> },
+          { key: 'actions', title: '', align: 'right', minWidth: 230, interactive: true, render: (r) => <RequestActions request={r} onPrompt={setPrompt} /> },
         ]}
       />
       <PromptDialog prompt={prompt} onDismiss={() => setPrompt(null)} />

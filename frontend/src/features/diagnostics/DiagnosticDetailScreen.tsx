@@ -1,8 +1,9 @@
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useEffect, useMemo, useState } from 'react';
 import { Image, Platform, StyleSheet, View } from 'react-native';
-import { ActivityIndicator, Card, Chip, Switch, Text, TextInput } from 'react-native-paper';
+import { ActivityIndicator, Switch, Text } from 'react-native-paper';
 
+import { Card, Chip, TextInput } from '@/components/paper';
 import { Button } from '@/components/Button';
 
 import { ConfirmDialog } from '@/components/ConfirmDialog';

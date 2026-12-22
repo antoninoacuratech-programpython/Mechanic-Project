@@ -1,6 +1,7 @@
 import { StyleSheet, View } from 'react-native';
-import { Card, Text } from 'react-native-paper';
+import { Text } from 'react-native-paper';
 
+import { Card } from '@/components/paper';
 import { ErrorState } from '@/components/ErrorState';
 import { LoadingState } from '@/components/LoadingState';
 import { getErrorMessage } from '@/services/api/errors';

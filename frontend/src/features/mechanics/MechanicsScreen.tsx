@@ -1,16 +1,21 @@
 import { useState } from 'react';
 import { ScrollView, StyleSheet, View } from 'react-native';
-import { Card, Chip, Dialog, Portal, Searchbar, Text, TextInput } from 'react-native-paper';
+import { Portal, Text } from 'react-native-paper';
 
+import { Searchbar } from '@/components/Searchbar';
+import { Chip, Dialog, TextInput } from '@/components/paper';
 import { Button } from '@/components/Button';
 
 import { type ActiveFilter, ActiveFilterButtons, activeParam } from '@/components/ActiveFilterButtons';
 import { ConfirmDialog } from '@/components/ConfirmDialog';
+import { Cell, DataTable } from '@/components/DataTable';
 import { EmptyState } from '@/components/EmptyState';
 import { IconButton } from '@/components/IconButton';
+import { FilterBar } from '@/components/FilterBar';
 import { PageHeader } from '@/components/PageHeader';
 import { QueryState } from '@/components/QueryState';
 import { Screen } from '@/components/Screen';
+import { SectionCard } from '@/components/SectionCard';
 import { StatusChip } from '@/components/StatusChip';
 import { usePermission } from '@/contexts/AuthContext';
 import { useFeedback } from '@/contexts/FeedbackContext';
@@ -120,7 +125,7 @@ export function MechanicsScreen() {
     <Screen>
       <PageHeader
         title="Mecânicos"
-        subtitle="Equipa técnica por oficina, especialidades, horário e ausências."
+        subtitle="Especialidades, horário e ausências da equipa técnica."
         actions={
           <View style={styles.headerActions}>
             {canManageSpecialties ? (
@@ -136,8 +141,10 @@ export function MechanicsScreen() {
           </View>
         }
       />
-      <Searchbar placeholder="Nome, telefone ou n.º de funcionário" value={search} onChangeText={setSearch} />
-      <ActiveFilterButtons value={filter} onChange={setFilter} />
+      <FilterBar>
+        <Searchbar placeholder="Nome, telefone ou n.º de funcionário" value={search} onChangeText={setSearch} />
+        <ActiveFilterButtons value={filter} onChange={setFilter} />
+      </FilterBar>
       <View style={styles.chips}>
         {(specialties.data?.results ?? [])
           .filter((s) => s.is_active)
@@ -166,45 +173,69 @@ export function MechanicsScreen() {
               }
             />
           ) : (
-            <View style={styles.list}>
-              {page.results.map((m) => (
-                <Card key={m.id} mode="outlined" style={!m.is_active && styles.inactive}>
-                  <Card.Content style={styles.cardRow}>
-                    <View style={styles.texts}>
-                      <Text variant="titleMedium">
-                        {m.full_name}
-                        {m.employee_code ? ` · ${m.employee_code}` : ''}
-                      </Text>
-                      <Text style={styles.muted}>
-                        {[m.employee_code, m.phone,m.user ? `conta: ${m.user.email}` : 'sem acesso à app']
-                          .filter(Boolean)
-                          .join(' · ')}
-                        {canSeeCost && m.hourly_cost ? ` · ${formatKz(m.hourly_cost)}/h` : ''}
-                      </Text>
-                      <View style={styles.chips}>
-                        {m.skills.map((s) => (
-                          <StatusChip key={s.specialty.id} label={`${s.specialty.name} · ${s.level_label}`} tone="info" />
-                        ))}
-                        {!m.is_active ? <StatusChip label="Inactivo" tone="danger" /> : null}
+            <SectionCard title="Mecânicos" icon="user-gear" tag={page.count} flush>
+              <DataTable
+                rows={page.results}
+                rowKey={(m) => m.id}
+                total={page.count}
+                columns={[
+                  { key: 'name', title: 'Nome', flex: 1.4, minWidth: 180, render: (m) => <Cell strong sub={m.employee_code || undefined}>{m.full_name}</Cell> },
+                  {
+                    key: 'contact',
+                    title: 'Contacto',
+                    flex: 1.4,
+                    minWidth: 200,
+                    render: (m) => <Cell sub={m.user ? m.user.email : 'Sem acesso à app'}>{m.phone || 'Sem telefone'}</Cell>,
+                  },
+                  {
+                    key: 'skills',
+                    title: 'Especialidades',
+                    flex: 1.6,
+                    minWidth: 200,
+                    render: (m) =>
+                      m.skills.length ? (
+                        <View style={styles.skills}>
+                          {m.skills.map((s) => (
+                            <StatusChip key={s.specialty.id} label={`${s.specialty.name} · ${s.level_label}`} tone="info" />
+                          ))}
+                        </View>
+                      ) : (
+                        <Cell>—</Cell>
+                      ),
+                  },
+                  ...(canSeeCost
+                    ? [{ key: 'cost', title: 'Custo/hora', align: 'right' as const, minWidth: 110, render: (m: Mechanic) => <Cell>{m.hourly_cost ? formatKz(m.hourly_cost) : '—'}</Cell> }]
+                    : []),
+                  {
+                    key: 'status',
+                    title: 'Estado',
+                    minWidth: 110,
+                    render: (m) => <StatusChip label={m.is_active ? 'Activo' : 'Inactivo'} tone={m.is_active ? 'success' : 'danger'} />,
+                  },
+                  {
+                    key: 'actions',
+                    title: '',
+                    align: 'right',
+                    minWidth: 150,
+                    render: (m) => (
+                      <View style={styles.actions}>
+                        <IconButton size={18} iconColor={colors.navy} icon="calendar-clock" accessibilityLabel={`Disponibilidade de ${m.full_name}`} onPress={() => setAvailability(m)} />
+                        {canManage ? (
+                          <IconButton size={18} iconColor={colors.navy} icon="pencil-outline" accessibilityLabel={`Editar ${m.full_name}`} onPress={() => setEditing(m)} />
+                        ) : null}
+                        {canDeactivate ? (
+                          <IconButton
+                            size={18} iconColor={colors.navy} icon={m.is_active ? 'archive-outline' : 'archive-arrow-up-outline'}
+                            accessibilityLabel={m.is_active ? `Desactivar ${m.full_name}` : `Reactivar ${m.full_name}`}
+                            onPress={() => setToggling(m)}
+                          />
+                        ) : null}
                       </View>
-                    </View>
-                    <View style={styles.actions}>
-                      <IconButton icon="calendar-clock" accessibilityLabel={`Disponibilidade de ${m.full_name}`} onPress={() => setAvailability(m)} />
-                      {canManage ? (
-                        <IconButton icon="pencil-outline" accessibilityLabel={`Editar ${m.full_name}`} onPress={() => setEditing(m)} />
-                      ) : null}
-                      {canDeactivate ? (
-                        <IconButton
-                          icon={m.is_active ? 'archive-outline' : 'archive-arrow-up-outline'}
-                          accessibilityLabel={m.is_active ? `Desactivar ${m.full_name}` : `Reactivar ${m.full_name}`}
-                          onPress={() => setToggling(m)}
-                        />
-                      ) : null}
-                    </View>
-                  </Card.Content>
-                </Card>
-              ))}
-            </View>
+                    ),
+                  },
+                ]}
+              />
+            </SectionCard>
           )
         }
       </QueryState>
@@ -238,12 +269,10 @@ export function MechanicsScreen() {
 
 const styles = StyleSheet.create({
   headerActions: { flexDirection: 'row', gap: spacing.sm, flexWrap: 'wrap' },
-  list: { gap: spacing.md },
-  inactive: { opacity: 0.6 },
-  cardRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.md, flexWrap: 'wrap' },
-  texts: { flex: 1, gap: spacing.xs, minWidth: 220 },
   muted: { color: colors.textMuted },
   chips: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm },
+  inactive: { opacity: 0.6 },
+  skills: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.xs },
   actions: { flexDirection: 'row' },
   smallDialog: { maxWidth: 560, width: '94%', alignSelf: 'center', maxHeight: '90%' },
   scrollArea: { paddingHorizontal: 0 },

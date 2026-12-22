@@ -10,7 +10,7 @@ interface StatusChipProps {
 }
 
 /**
- * Badge de estado: pill 24 px, 11 px 500, ponto de
+ * Badge de estado: pill 24 px, 12 px 500, ponto de
  * 6 px da cor do texto. Estado sempre com texto, nunca só cor.
  */
 export function StatusChip({ label, tone }: StatusChipProps) {
@@ -39,5 +39,5 @@ const styles = StyleSheet.create({
     paddingHorizontal: 10,
   },
   dot: { width: 6, height: 6, borderRadius: 3 },
-  text: { fontSize: 11, lineHeight: 16, fontFamily: fontFamily(500), fontWeight: '500' },
+  text: { fontSize: 12, lineHeight: 16, fontFamily: fontFamily(500), fontWeight: '500' },
 });

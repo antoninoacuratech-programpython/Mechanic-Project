@@ -10,10 +10,15 @@ export const colors = {
   /** Acção primária (Guardar, Entrar, Concluir). */
   navy: '#00264D',
   navyPressed: '#001B38',
-  /** Sidebar, cabeçalho de cards, botão escuro, toast. (--c-graphite) */
+  /** Sidebar, títulos, toast. (--c-graphite) */
   navy900: '#1D2935',
-  /** Item activo da sidebar, cartão do plano. (--c-graphite-600) */
+  /** Item activo da sidebar. (--c-graphite-600) */
   navy700: '#33414E',
+  /** Item da sidebar com o rato por cima. */
+  navy800: '#283643',
+  /** Texto e ícones sobre a sidebar. */
+  onDark: '#D5DCE3',
+  onDarkMuted: '#94A1AE',
   /** Acento: ícones, item activo, eyebrows, foco. */
   orange500: '#FD8316',
   orange600: '#E5700A',
@@ -23,25 +28,28 @@ export const colors = {
   magenta: '#D068BC',
   magenta50: '#FAEEF8',
   /** Números grandes (KPIs, totais). */
-  ink: '#0B0B2E',
+  ink: '#1D2935',
 
   // --- Superfícies e neutros
-  /** Topbar. */
-  header: '#D8E8E7',
   /** Fundo da área de conteúdo. */
-  background: '#E6F4F4',
+  background: '#F4F6F8',
   white: '#FFFFFF',
-  gray100: '#F1F1F1',
-  /** Bordas de linhas de tabela, divisores. */
-  border: '#E6E6E6',
+  /** Cabeçalho de tabela, etiquetas neutras. */
+  gray100: '#F1F4F6',
+  /** Calha dos selectores (segmentos). */
+  gray200: '#E8ECF0',
+  /** Linha de tabela com o rato por cima. */
+  hover: '#F8FAFB',
+  /** Contorno de cards, linhas de tabela, divisores. */
+  border: '#E3E8ED',
   /** Borda de input. */
-  borderStrong: '#CCCCCC',
-  placeholder: '#A8A8A8',
+  borderStrong: '#C9D1D9',
+  placeholder: '#9AA5B1',
   /** Texto secundário/legendas. */
-  textMuted: '#6E6E6E',
+  textMuted: '#5F6B77',
   /** Ícones neutros, labels de campos. */
-  label: '#545454',
-  text: '#2B2B2B',
+  label: '#46525E',
+  text: '#1F2933',
 
   // --- Semânticas
   success: '#2E9E6A',
@@ -71,22 +79,18 @@ export const statusColors: Record<StatusTone, { background: string; text: string
   warning: { background: '#FFF3E8', text: '#A64F04' },
   progress: { background: '#E7EAF0', text: '#00264D' },
   success: { background: '#E6F5EE', text: '#1F7A50' },
-  delivered: { background: '#1D2935', text: '#FFFFFF' },
+  delivered: { background: '#E8ECF0', text: '#46525E' },
   danger: { background: '#FDECEC', text: '#B83232' },
 };
 
 /** Paleta dos indicadores e gráficos dos painéis. */
 export const chartColors = {
   /** Principal. */
-  blue: '#2563EB',
+  blue: '#2F6DB5',
   /** Sucesso. */
-  green: '#16A34A',
-  /** Atenção (claro: por cima leva ícone ou texto escuro). */
-  amber: '#F59E0B',
+  green: '#2E9E6A',
   /** Crítico. */
-  red: '#DC2626',
-  /** Destaque: pessoas. */
-  purple: '#7C3AED',
+  red: '#D14343',
   /** Informação: entregas. */
   cyan: '#0891B2',
   /** Neutro. */
@@ -102,21 +106,20 @@ export const spacing = { xs: 4, sm: 8, md: 12, lg: 16, xl: 24, xxl: 32, xxxl: 48
 export const layout = {
   sidebarWidth: 232,
   sidebarCollapsed: 80,
-  topbarHeight: 88,
   contentPaddingY: 32,
   contentPaddingX: 40,
-  cardGap: 24,
-  cardHeaderHeight: 48,
+  cardGap: 20,
+  cardHeaderHeight: 52,
   cardPaddingY: 20,
   cardPaddingX: 24,
 } as const;
 
 /** Raios. */
-export const radius = { sm: 4, md: 6, lg: 12, xl: 32, pill: 999 } as const;
+export const radius = { sm: 8, md: 12, lg: 16, xl: 32, pill: 999 } as const;
 
 /** Sombras — `boxShadow` é suportado na Web e na nova arquitectura RN. */
 export const shadows = {
-  card: { boxShadow: '0 4px 14px rgba(29,41,53,0.08)' },
+  card: { boxShadow: '0 1px 2px rgba(29,41,53,0.05)' },
   pop: { boxShadow: '0 12px 32px rgba(29,41,53,0.18)' },
   login: { boxShadow: '-40px 40px 60px rgba(70,120,170,0.35)' },
 } as const;

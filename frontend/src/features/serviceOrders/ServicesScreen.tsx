@@ -1,10 +1,14 @@
 import { useEffect, useState } from 'react';
 import { ScrollView, StyleSheet, View } from 'react-native';
-import { Chip, Dialog, Portal, Searchbar, SegmentedButtons, Switch, Text, TextInput } from 'react-native-paper';
+import { Portal, Switch, Text } from 'react-native-paper';
 
+import { Searchbar } from '@/components/Searchbar';
+import { SegmentedButtons } from '@/components/SegmentedButtons';
+import { Chip, Dialog, TextInput } from '@/components/paper';
 import { Button } from '@/components/Button';
 import { Cell, DataTable } from '@/components/DataTable';
 import { EmptyState } from '@/components/EmptyState';
+import { FilterBar } from '@/components/FilterBar';
 import { PageHeader } from '@/components/PageHeader';
 import { QueryState } from '@/components/QueryState';
 import { Screen } from '@/components/Screen';
@@ -207,8 +211,8 @@ export function ServicesScreen() {
           ) : null
         }
       />
-      <View style={styles.filters}>
-        <Searchbar placeholder="Nome ou código" value={search} onChangeText={setSearch} style={styles.search} />
+      <FilterBar>
+        <Searchbar placeholder="Nome ou código" value={search} onChangeText={setSearch} />
         <SegmentedButtons
           value={showInactive ? 'all' : 'active'}
           onValueChange={(v) => setShowInactive(v === 'all')}
@@ -216,9 +220,8 @@ export function ServicesScreen() {
             { value: 'active', label: 'Activos' },
             { value: 'all', label: 'Todos' },
           ]}
-          style={styles.segment}
         />
-      </View>
+      </FilterBar>
       <QueryState query={catalog} loadingMessage="A carregar catálogo…">
         {(page) => {
           const rows = showInactive ? page.results : page.results.filter((i) => i.is_active);
@@ -243,6 +246,7 @@ export function ServicesScreen() {
                     key: 'status',
                     title: 'Estado',
                     minWidth: 130,
+                    interactive: true,
                     render: (i) =>
                       canManage ? (
                         <View style={styles.switchRow}>
@@ -284,9 +288,6 @@ export function ServicesScreen() {
 }
 
 const styles = StyleSheet.create({
-  filters: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.md, alignItems: 'center' },
-  search: { flexGrow: 1, flexBasis: 320 },
-  segment: { minWidth: 220 },
   dialog: { maxWidth: 620, width: '94%', alignSelf: 'center', maxHeight: '94%' },
   smallDialog: { maxWidth: 440, width: '94%', alignSelf: 'center' },
   scrollArea: { paddingHorizontal: 0 },

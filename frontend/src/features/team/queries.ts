@@ -1,17 +1,17 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 
 import { createMember, listMembers, setMemberActive, updateMember } from '@/services/api/team';
-import type { Role, TeamMemberUpdateInput } from '@/types/api';
+import type { TeamMemberUpdateInput } from '@/types/api';
 
 export const teamKeys = {
   all: ['team'] as const,
-  members: (role?: Role) => ['team', 'members', role ?? 'all'] as const,
+  members: ['team', 'members'] as const,
 };
 
-export function useMembers(role?: Role) {
+export function useMembers() {
   return useQuery({
-    queryKey: teamKeys.members(role),
-    queryFn: ({ signal }) => listMembers(role, signal),
+    queryKey: teamKeys.members,
+    queryFn: ({ signal }) => listMembers(signal),
   });
 }
 

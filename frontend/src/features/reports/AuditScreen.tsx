@@ -1,7 +1,9 @@
 import { useState } from 'react';
 import { StyleSheet, View } from 'react-native';
-import { Chip, Searchbar, Text } from 'react-native-paper';
+import { Text } from 'react-native-paper';
 
+import { Searchbar } from '@/components/Searchbar';
+import { Chip } from '@/components/paper';
 import { Button } from '@/components/Button';
 import { EmptyState } from '@/components/EmptyState';
 import { PageHeader } from '@/components/PageHeader';

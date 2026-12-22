@@ -1,4 +1,5 @@
-import { SegmentedButtons } from 'react-native-paper';
+
+import { SegmentedButtons } from '@/components/SegmentedButtons';
 
 /** Filtro Activos / Inactivos / Todos das listagens. */
 export type ActiveFilter = 'active' | 'inactive' | 'all';

@@ -2,8 +2,10 @@ import { zodResolver } from '@hookform/resolvers/zod';
 import { useEffect, useState } from 'react';
 import { Controller, useForm } from 'react-hook-form';
 import { ScrollView, StyleSheet, View } from 'react-native';
-import { Dialog, Portal, SegmentedButtons, Switch, Text } from 'react-native-paper';
+import { Portal, Switch, Text } from 'react-native-paper';
 
+import { SegmentedButtons } from '@/components/SegmentedButtons';
+import { Dialog } from '@/components/paper';
 import { Button } from '@/components/Button';
 import { z } from 'zod';
 

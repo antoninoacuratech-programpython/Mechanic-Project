@@ -1,12 +1,16 @@
 import { useRouter } from 'expo-router';
 import { useEffect, useState } from 'react';
 import { ScrollView, StyleSheet, View } from 'react-native';
-import { Chip, Dialog, Portal, Searchbar, SegmentedButtons, Text } from 'react-native-paper';
+import { Portal, Text } from 'react-native-paper';
 
+import { Searchbar } from '@/components/Searchbar';
+import { SegmentedButtons } from '@/components/SegmentedButtons';
+import { Chip, Dialog } from '@/components/paper';
 import { Button } from '@/components/Button';
 
 import { Cell, DataTable } from '@/components/DataTable';
 import { EmptyState } from '@/components/EmptyState';
+import { FilterBar } from '@/components/FilterBar';
 import { PageHeader } from '@/components/PageHeader';
 import { QueryState } from '@/components/QueryState';
 import { Plate } from '@/components/Plate';
@@ -120,17 +124,19 @@ export function QuotesScreen() {
           </View>
         }
       />
-      <Searchbar placeholder="Número, matrícula ou cliente" value={search} onChangeText={setSearch} />
-      <SegmentedButtons
-        value={filter}
-        onValueChange={(v) => setFilter(v as Filter)}
-        buttons={[
-          { value: 'open', label: 'Por decidir' },
-          ...(canApproveDiscounts ? [{ value: 'discount', label: 'Descontos a aprovar' }] : []),
-          { value: 'APROVADO', label: 'Aprovados' },
-          { value: 'all', label: 'Todos' },
-        ]}
-      />
+      <FilterBar>
+        <Searchbar placeholder="Número, matrícula ou cliente" value={search} onChangeText={setSearch} />
+        <SegmentedButtons
+          value={filter}
+          onValueChange={(v) => setFilter(v as Filter)}
+          buttons={[
+            { value: 'open', label: 'Por decidir' },
+            ...(canApproveDiscounts ? [{ value: 'discount', label: 'Descontos a aprovar' }] : []),
+            { value: 'APROVADO', label: 'Aprovados' },
+            { value: 'all', label: 'Todos' },
+          ]}
+        />
+      </FilterBar>
       <QueryState query={quotes} loadingMessage="A carregar orçamentos…">
         {(page) =>
           page.results.length === 0 ? (

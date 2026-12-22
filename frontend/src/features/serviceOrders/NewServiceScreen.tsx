@@ -1,8 +1,10 @@
 import { useRouter } from 'expo-router';
 import { useState } from 'react';
 import { StyleSheet, View } from 'react-native';
-import { Chip, SegmentedButtons, Text, TextInput } from 'react-native-paper';
+import { Text } from 'react-native-paper';
 
+import { SegmentedButtons } from '@/components/SegmentedButtons';
+import { Chip, TextInput } from '@/components/paper';
 import { Button } from '@/components/Button';
 import { PageHeader } from '@/components/PageHeader';
 import { QueryState } from '@/components/QueryState';

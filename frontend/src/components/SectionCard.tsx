@@ -10,7 +10,7 @@ interface SectionCardProps {
   title: string;
   /** Ícone laranja à esquerda do título (nome FA6 ou do mapa de ícones). */
   icon?: string;
-  /** Tag pill laranja depois do título ("Hoje", "128"). */
+  /** Contagem ou etiqueta depois do título ("Hoje", "128"). */
   tag?: string | number;
   /** Acções à direita do cabeçalho (ex.: botão compacto). */
   right?: ReactNode;
@@ -21,15 +21,15 @@ interface SectionCardProps {
 }
 
 /**
- * Card-assinatura SysMach: corpo branco, raio 6,
- * sombra de card e cabeçalho grafite de 48 px com título branco 14 px.
+ * Card de secção: fundo branco, contorno suave e cabeçalho com ícone de
+ * acento, título e contagem.
  */
 export function SectionCard({ title, icon, tag, right, children, flush, style }: SectionCardProps) {
   return (
     <View style={[styles.card, style]}>
       <View style={styles.header}>
-        {icon ? <AppIcon name={icon} size={16} color={colors.orange500} /> : null}
-        <Text style={styles.title} numberOfLines={1}>
+        {icon ? <AppIcon name={icon} size={15} color={colors.orange500} /> : null}
+        <Text style={styles.title} accessibilityRole="header" numberOfLines={1}>
           {title}
         </Text>
         {tag !== undefined && tag !== null && tag !== '' ? (
@@ -49,25 +49,28 @@ const styles = StyleSheet.create({
   card: {
     backgroundColor: colors.white,
     borderRadius: radius.md,
+    borderWidth: 1,
+    borderColor: colors.border,
     overflow: 'hidden',
     ...shadows.card,
   },
   header: {
     minHeight: layout.cardHeaderHeight,
-    backgroundColor: colors.navy900,
+    borderBottomWidth: 1,
+    borderBottomColor: colors.border,
     flexDirection: 'row',
     alignItems: 'center',
     gap: spacing.sm,
     paddingHorizontal: 20,
   },
-  title: { color: colors.white, fontSize: 14, fontFamily: fontFamily(400), flexShrink: 1 },
+  title: { color: colors.navy900, fontSize: 15, fontFamily: fontFamily(600), fontWeight: '600', flexShrink: 1 },
   tag: {
-    backgroundColor: colors.orange500,
+    backgroundColor: colors.gray100,
     borderRadius: radius.pill,
     paddingHorizontal: 8,
-    paddingVertical: 1,
+    paddingVertical: 2,
   },
-  tagText: { color: colors.white, fontSize: 10, fontFamily: fontFamily(600), fontWeight: '600' },
+  tagText: { color: colors.label, fontSize: 12, fontFamily: fontFamily(600), fontWeight: '600' },
   spacer: { flex: 1 },
   body: {
     paddingVertical: layout.cardPaddingY,

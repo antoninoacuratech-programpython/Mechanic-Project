@@ -18,15 +18,15 @@ export function Plate({ plate }: { plate: string }) {
 const styles = StyleSheet.create({
   plate: {
     alignSelf: 'flex-start',
-    borderWidth: 1.5,
-    borderColor: colors.navy900,
-    borderRadius: 3,
-    paddingHorizontal: 6,
-    paddingVertical: 1,
-    backgroundColor: colors.white,
+    borderWidth: 1,
+    borderColor: colors.borderStrong,
+    borderRadius: 6,
+    paddingHorizontal: 8,
+    paddingVertical: 2,
+    backgroundColor: colors.gray100,
   },
   text: {
-    fontSize: 11,
+    fontSize: 12,
     lineHeight: 16,
     letterSpacing: 0.7,
     color: colors.navy900,

@@ -1,7 +1,8 @@
 import { useEffect, useState } from 'react';
 import { ScrollView, StyleSheet, View } from 'react-native';
-import { Dialog, Divider, Portal, Text, TextInput } from 'react-native-paper';
+import { Divider, Portal, Text } from 'react-native-paper';
 
+import { Dialog, TextInput } from '@/components/paper';
 import { Button } from '@/components/Button';
 import { RoleRadioGroup } from '@/components/RoleRadioGroup';
 import { assignableRoles } from '@/constants/roles';

@@ -1,16 +1,21 @@
 import { useState } from 'react';
 import { StyleSheet, View } from 'react-native';
-import { Card, Searchbar, Text } from 'react-native-paper';
+import { Text } from 'react-native-paper';
 
+import { Searchbar } from '@/components/Searchbar';
 import { Button } from '@/components/Button';
 
 import { type ActiveFilter, ActiveFilterButtons, activeParam } from '@/components/ActiveFilterButtons';
 import { ConfirmDialog } from '@/components/ConfirmDialog';
+import { Cell, DataTable } from '@/components/DataTable';
 import { EmptyState } from '@/components/EmptyState';
 import { IconButton } from '@/components/IconButton';
+import { FilterBar } from '@/components/FilterBar';
 import { PageHeader } from '@/components/PageHeader';
+import { Plate } from '@/components/Plate';
 import { QueryState } from '@/components/QueryState';
 import { Screen } from '@/components/Screen';
+import { SectionCard } from '@/components/SectionCard';
 import { StatusChip } from '@/components/StatusChip';
 import { useDebounced } from '@/hooks/useDebounced';
 import { usePermission } from '@/contexts/AuthContext';
@@ -55,50 +60,64 @@ export function VehicleList({ params, showOwner = true }: { params: VehicleListP
           page.results.length === 0 ? (
             <EmptyState icon="car-off" title="Sem veículos" description="Nenhum veículo corresponde à pesquisa." />
           ) : (
-            <View style={styles.list}>
-              {page.results.map((v) => (
-                <Card key={v.id} mode="outlined" style={!v.is_active && styles.inactive}>
-                  <Card.Content style={styles.row}>
-                    <View style={styles.texts}>
-                      <Text variant="titleMedium">
-                        {v.plate} · {[v.make, v.model].filter(Boolean).join(' ')}
-                        {v.year ? ` (${v.year})` : ''}
-                      </Text>
-                      <Text style={styles.muted}>
-                        {showOwner ? `${v.customer.name} · ` : ''}
-                        {v.current_mileage.toLocaleString('pt-PT')} km
-                        {v.fuel_type_label ? ` · ${v.fuel_type_label}` : ''}
-                        {v.color ? ` · ${v.color}` : ''}
-                      </Text>
-                      {!v.is_active ? <StatusChip label="Inactivo" tone="danger" /> : null}
-                    </View>
-                    <View style={styles.actions}>
-                      {canMileage && v.is_active ? (
-                        <IconButton icon="speedometer" accessibilityLabel={`Registar quilometragem de ${v.plate}`} onPress={() => setMileage(v)} />
-                      ) : null}
-                      {canManage ? (
-                        <IconButton icon="pencil-outline" accessibilityLabel={`Editar ${v.plate}`} onPress={() => setEditing(v)} />
-                      ) : null}
-                      {canTransfer && v.is_active ? (
-                        <IconButton icon="swap-horizontal" accessibilityLabel={`Transferir ${v.plate}`} onPress={() => setTransferring(v)} />
-                      ) : null}
-                      {canDeactivate ? (
-                        <IconButton
-                          icon={v.is_active ? 'archive-outline' : 'archive-arrow-up-outline'}
-                          accessibilityLabel={v.is_active ? `Desactivar ${v.plate}` : `Reactivar ${v.plate}`}
-                          onPress={() => setToggling(v)}
-                        />
-                      ) : null}
-                    </View>
-                  </Card.Content>
-                </Card>
-              ))}
-              {page.count > page.results.length ? (
-                <Text style={styles.muted}>
-                  A mostrar {page.results.length} de {page.count}. Refine a pesquisa para ver outros.
-                </Text>
-              ) : null}
-            </View>
+            <SectionCard title="Veículos" icon="car" tag={page.count} flush>
+              <DataTable
+                rows={page.results}
+                rowKey={(v) => v.id}
+                total={page.count}
+                columns={[
+                  { key: 'plate', title: 'Matrícula', minWidth: 130, render: (v) => <Plate plate={v.plate} /> },
+                  {
+                    key: 'vehicle',
+                    title: 'Veículo',
+                    flex: 1.5,
+                    minWidth: 190,
+                    render: (v) => (
+                      <Cell strong sub={[v.year, v.fuel_type_label, v.color].filter(Boolean).join(' · ') || undefined}>
+                        {[v.make, v.model].filter(Boolean).join(' ')}
+                      </Cell>
+                    ),
+                  },
+                  ...(showOwner
+                    ? [{ key: 'owner', title: 'Proprietário', flex: 1.4, minWidth: 180, render: (v: Vehicle) => <Cell>{v.customer.name}</Cell> }]
+                    : []),
+                  { key: 'mileage', title: 'Quilometragem', align: 'right', minWidth: 130, render: (v) => <Cell>{v.current_mileage.toLocaleString('pt-PT')} km</Cell> },
+                  {
+                    key: 'status',
+                    title: 'Estado',
+                    minWidth: 110,
+                    render: (v) => <StatusChip label={v.is_active ? 'Activo' : 'Inactivo'} tone={v.is_active ? 'success' : 'danger'} />,
+                  },
+                  {
+                    key: 'actions',
+                    title: '',
+                    align: 'right',
+                    minWidth: 190,
+                    render: (v) => (
+                      <View style={styles.actions}>
+                        {canMileage && v.is_active ? (
+                          <IconButton size={18} iconColor={colors.navy} icon="speedometer" accessibilityLabel={`Registar quilometragem de ${v.plate}`} onPress={() => setMileage(v)} />
+                        ) : null}
+                        {canManage ? (
+                          <IconButton size={18} iconColor={colors.navy} icon="pencil-outline" accessibilityLabel={`Editar ${v.plate}`} onPress={() => setEditing(v)} />
+                        ) : null}
+                        {canTransfer && v.is_active ? (
+                          <IconButton size={18} iconColor={colors.navy} icon="swap-horizontal" accessibilityLabel={`Transferir ${v.plate}`} onPress={() => setTransferring(v)} />
+                        ) : null}
+                        {canDeactivate ? (
+                          <IconButton
+                            size={18} iconColor={colors.navy} icon={v.is_active ? 'archive-outline' : 'archive-arrow-up-outline'}
+                            accessibilityLabel={v.is_active ? `Desactivar ${v.plate}` : `Reactivar ${v.plate}`}
+                            onPress={() => setToggling(v)}
+                          />
+                        ) : null}
+                      </View>
+                    ),
+                  },
+                ]}
+              />
+              {page.count > page.results.length ? <Text style={styles.more}>Refine a pesquisa para ver os restantes veículos.</Text> : null}
+            </SectionCard>
           )
         }
       </QueryState>
@@ -143,8 +162,10 @@ export function VehiclesScreen() {
           ) : null
         }
       />
-      <Searchbar placeholder="Matrícula, marca, modelo, VIN ou cliente" value={search} onChangeText={setSearch} />
-      <ActiveFilterButtons value={filter} onChange={setFilter} />
+      <FilterBar>
+        <Searchbar placeholder="Matrícula, marca, modelo, VIN ou cliente" value={search} onChangeText={setSearch} />
+        <ActiveFilterButtons value={filter} onChange={setFilter} />
+      </FilterBar>
       <VehicleList params={{ search: term || undefined, is_active: activeParam(filter) }} />
       <VehicleFormDialog visible={creating} vehicle={null} onDismiss={() => setCreating(false)} />
     </Screen>
@@ -152,10 +173,6 @@ export function VehiclesScreen() {
 }
 
 const styles = StyleSheet.create({
-  list: { gap: spacing.md },
-  inactive: { opacity: 0.7 },
-  row: { flexDirection: 'row', alignItems: 'center', gap: spacing.md, flexWrap: 'wrap' },
-  texts: { flex: 1, gap: spacing.xs, minWidth: 200 },
-  muted: { color: colors.textMuted },
   actions: { flexDirection: 'row' },
+  more: { color: colors.textMuted, paddingHorizontal: 20, paddingBottom: spacing.md },
 });

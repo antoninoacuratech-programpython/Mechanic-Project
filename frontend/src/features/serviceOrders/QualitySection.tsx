@@ -1,7 +1,9 @@
 import { useEffect, useState } from 'react';
 import { StyleSheet, View } from 'react-native';
-import { SegmentedButtons, Switch, Text, TextInput } from 'react-native-paper';
+import { Switch, Text } from 'react-native-paper';
 
+import { SegmentedButtons } from '@/components/SegmentedButtons';
+import { TextInput } from '@/components/paper';
 import { Button } from '@/components/Button';
 import { SectionCard } from '@/components/SectionCard';
 import { StatusChip } from '@/components/StatusChip';
